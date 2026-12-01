@@ -147,11 +147,16 @@ export function assembleWorkspace(ws: WorkspaceConfig, repos: ExtractedRepo[]): 
     if (!ifaceNodes.has(n.id)) ifaceNodes.set(n.id, n);
     return ifaceNodes.get(n.id)!;
   };
-  const addEdge = (source: string, target: string, kind: AtlasEdge['kind']) => {
+  // 같은 간선으로 합쳐질 때 하나라도 확정이면 확정이다. 추정끼리면 이유를 모은다
+  const confirmed = new Set<string>();
+  const addEdge = (source: string, target: string, kind: AtlasEdge['kind'], guesses: string[] = []) => {
     const key = `${source}|${target}|${kind}`;
+    if (!guesses.length) confirmed.add(key);
     const e = ifaceEdges.get(key);
-    if (e) e.count += 1;
-    else ifaceEdges.set(key, { source, target, kind, count: 1 });
+    if (e) {
+      e.count += 1;
+      e.guesses = [...new Set([...(e.guesses ?? []), ...guesses])];
+    } else ifaceEdges.set(key, { source, target, kind, count: 1, guesses });
   };
   const ifaceNode = (id: string, kind: AtlasNode['kind'], name: string, parent?: string) =>
     addNode({ id, kind, name, parent, path: name, feature: INTERFACE_FEATURE.name });
@@ -174,7 +179,8 @@ export function assembleWorkspace(ws: WorkspaceConfig, repos: ExtractedRepo[]): 
         endpoint.unmatched = true;
         endpoint.notes = [match?.reason ?? { code: 'note.noRoute', params: { repo: link.to } }];
       }
-      addEdge(`${link.from}:${call.owner}`, endpoint.id, 'request');
+      // endpoint 는 맞춘 라우트 기준이라 추정은 호출 → endpoint 에 붙고, endpoint → 처리 함수는 라우트 선언으로 확정이다
+      addEdge(`${link.from}:${call.owner}`, endpoint.id, 'request', [...(call.guesses ?? []), ...(match?.guesses ?? [])]);
       if (route) addEdge(endpoint.id, `${link.to}:${route.handler}`, 'handles');
     }
   }
@@ -202,8 +208,8 @@ export function assembleWorkspace(ws: WorkspaceConfig, repos: ExtractedRepo[]): 
       }
       for (const u of list) {
         const owner = `${u.repo}:${u.owner}`;
-        if (u.dir === 'emit') addEdge(owner, node.id, 'emit');
-        else addEdge(node.id, owner, 'listen');
+        if (u.dir === 'emit') addEdge(owner, node.id, 'emit', u.guesses);
+        else addEdge(node.id, owner, 'listen', u.guesses);
       }
     }
   }
@@ -211,6 +217,7 @@ export function assembleWorkspace(ws: WorkspaceConfig, repos: ExtractedRepo[]): 
   if (ifaceNodes.size) {
     nodes.push({ id: ROOT, kind: 'interface', name: 'Interfaces', path: '', feature: INTERFACE_FEATURE.name });
     nodes.push(...ifaceNodes.values());
+    for (const [key, e] of ifaceEdges) if (confirmed.has(key) || !e.guesses?.length) delete e.guesses;
     edges.push(...ifaceEdges.values());
     features.unshift(INTERFACE_FEATURE);
   }
@@ -243,32 +250,38 @@ export function assembleWorkspace(ws: WorkspaceConfig, repos: ExtractedRepo[]): 
  *   호출 리터럴 ↔ 라우트 param 은 1점, 호출 param ↔ 라우트 리터럴은 0점.
  * - 호출 경로에 리터럴이 하나도 없으면(`${BASE}${path}` 같은 래퍼) 맞추지 않는다.
  * - 최고점이 여러 라우트에서 같으면 모호하다고 보고 맞추지 않는다.
+ * - 접두 세그먼트나 호출 param ↔ 라우트 리터럴로 맞춘 것은 guesses 에 남긴다.
  */
-export function matchRoute(call: HttpCall, routes: Route[]): { route?: Route; reason?: Msg } {
+export function matchRoute(call: HttpCall, routes: Route[]): { route?: Route; reason?: Msg; guesses?: string[] } {
   const literalSegments = call.segments.filter((s) => s !== ':param');
   if (!literalSegments.length) {
     return { reason: { code: 'note.unresolvedPath' } };
   }
   let best: Route[] = [];
   let bestScore = -1;
+  const guessesOf = new Map<Route, string[]>();
   for (const r of routes) {
     if ((r.method !== call.method && r.method !== 'ALL') || r.segments.length !== call.segments.length) continue;
     let score = 0;
     let ok = true;
+    const guesses = new Set<string>();
     for (let i = 0; i < r.segments.length; i++) {
       const a = call.segments[i];
       const b = r.segments[i];
       const prefix = a.endsWith(PREFIX_MARK) ? a.slice(0, -PREFIX_MARK.length) : undefined;
       if (b === ':param') score += a === ':param' ? 2 : 1;
-      else if (a === ':param') score += 0;
-      else if (prefix !== undefined && b.startsWith(prefix)) score += 2;
-      else if (a === b) score += 3;
+      else if (a === ':param') guesses.add('guess.paramToRoute');
+      else if (prefix !== undefined && b.startsWith(prefix)) {
+        score += 2;
+        guesses.add('guess.prefix');
+      } else if (a === b) score += 3;
       else {
         ok = false;
         break;
       }
     }
     if (!ok) continue;
+    guessesOf.set(r, [...guesses]);
     if (score > bestScore) {
       best = [r];
       bestScore = score;
@@ -279,5 +292,7 @@ export function matchRoute(call: HttpCall, routes: Route[]): { route?: Route; re
   if (best.length > 1) {
     return { reason: { code: 'note.ambiguous', params: { routes: best.map((r) => `${r.method} ${r.path}`).join(', ') } } };
   }
-  return best.length ? { route: best[0] } : {};
+  if (!best.length) return {};
+  const guesses = guessesOf.get(best[0])!;
+  return guesses.length ? { route: best[0], guesses } : { route: best[0] };
 }

@@ -50,6 +50,8 @@ export interface AtlasEdge {
   target: string;
   kind: EdgeKind;
   count: number;
+  /** 인터페이스 간선: 정적으로 하나로 정하지 못하고 고른 이유 (`guess.*` 코드). 없으면 확정 */
+  guesses?: string[];
 }
 
 export interface Feature {
