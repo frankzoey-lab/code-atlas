@@ -17,3 +17,11 @@ export function archive() {
 export function onPong() {
   receiveEvent('pong-me', () => {});
 }
+
+function onAny(ev: string) {
+  receiveEvent(ev, () => {});
+}
+
+export function onPing() {
+  onAny('ping-me');
+}
