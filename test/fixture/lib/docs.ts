@@ -32,3 +32,15 @@ export function copyrightFooter() {
 export function splitDoc() {
   return 4;
 }
+
+export async function typed<T>(items: T[], pick: (item: T) => string = String): Promise<string[]> {
+  return items.map(pick);
+}
+
+export const wide = (
+  firstVeryLongParameterName: string,
+  secondVeryLongParameterName: number,
+  thirdVeryLongParameterName: boolean,
+  fourthVeryLongParameterName: string[],
+  fifthVeryLongParameterName: number[],
+) => 0;
