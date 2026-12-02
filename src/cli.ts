@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
+import { findTypeDuplicates } from './analyze/typeDups.js';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -146,6 +147,7 @@ async function buildRepo(repo: string, out: string): Promise<AtlasGraph> {
   const graph = found.graph;
   if (found.analysis) {
     graph.analysis = finishAnalysis([found.analysis], graph.edges, new Map(graph.nodes.map((n) => [n.id, n])), config.analysis);
+    if (graph.types) graph.types.duplicates = findTypeDuplicates(graph.types.decls, config.analysis.minSimilarity);
   }
   const { files, symbols, edges } = graph.meta;
   if (graph.meta.scope && files === 0) console.error(t('cli.scopeEmpty', { scope: graph.meta.scope }));
