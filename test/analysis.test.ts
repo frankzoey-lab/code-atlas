@@ -30,6 +30,8 @@ describe('중복 타입', () => {
     expect(setOf('Tiny')).toEqual([]);
     // 같은 부모에서 온 필드 8개가 겹칠 뿐인 형제는 중복이 아니다
     expect(setOf('Invoice')).toEqual([]);
+    // OmitType(CreateRec, …) 는 CreateRec 의 조상(BaseRec)과도 관계다
+    expect(setOf('UpdateRec')).toEqual([]);
   });
 
   it('--no-analysis 면 없다', () => {
