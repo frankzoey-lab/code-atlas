@@ -86,3 +86,11 @@ export async function createOrderChecked(item: string) {
 export async function createOrderEnvelope() {
   return axios.post(`${BASE}/orders`, { data: 1, params: 2 });
 }
+
+export async function createChild() {
+  return axios.post(`${BASE}/orders/child`, { page: 1, note: 'x' });
+}
+
+export async function createPaged() {
+  return axios.post(`${BASE}/orders/paged`, { item: 'x', qty: 1, page: 1 });
+}

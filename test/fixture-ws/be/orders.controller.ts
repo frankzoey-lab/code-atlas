@@ -1,4 +1,6 @@
-import { Body, Column, Controller, Get, IsOptional, OmitType, Patch, PartialType, PickType, Post, Query } from './decorators';
+import { ExternalDto } from 'external-dto';
+import { NOTE_KEYS } from './keys';
+import { Body, Column, Controller, IntersectionType, Get, IsOptional, OmitType, Patch, PartialType, PickType, Post, Query } from './decorators';
 
 export class CreateOrderDto {
   item!: string;
@@ -26,6 +28,16 @@ export class OrderNoNoteDto extends OmitType(CreateOrderDto, ['note'] as const) 
 
 const DYN_KEYS = Object.keys({ note: 1 });
 export class OrderDynDto extends OmitType(CreateOrderDto, DYN_KEYS) {}
+
+export class OrderNoNote2Dto extends OmitType(CreateOrderDto, NOTE_KEYS) {}
+
+export class ExtPartialDto extends PartialType(ExternalDto) {}
+
+export class ChildOfExtDto extends ExtPartialDto {
+  note!: string;
+}
+
+export class OrderPagedDto extends IntersectionType(CreateOrderDto, ExternalDto) {}
 
 export class OrderEntity {
   @Column()
@@ -67,6 +79,16 @@ export class OrdersController {
   @Post('dyn')
   dyn(@Body() dto: OrderDynDto): OrderDto {
     return { id: '', item: '', qty: dto ? 0 : 1 };
+  }
+
+  @Post('child')
+  child(@Body() dto: ChildOfExtDto): OrderDto {
+    return { id: dto.note, item: '', qty: 0 };
+  }
+
+  @Post('paged')
+  paged(@Body() dto: OrderPagedDto): OrderDto {
+    return { id: '', item: dto.item, qty: 0 };
   }
 
   @Get(':id')

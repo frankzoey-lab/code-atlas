@@ -329,12 +329,23 @@ describe('workspace 타입 대조', () => {
     expect(of('getOrderShadow', 'response')).toBeUndefined();
   });
 
-  it('umi request.post(url, { data, params }) 는 data 를 body 로', () => {
-    expect(of('listOrdersUmi', 'body')).toMatchObject({ fe: { keys: ['item', 'qty'] }, missing: [], extra: [] });
+  it('umi 에서 가져온 request.post(url, { data, params }) 는 data 를 body 로, 이름만 request 인 axios 인스턴스는 아니다', () => {
+    const umi = g.types!.contracts!.find((c) => c.call === 'fe:s:api/umi.ts#createOrderUmi' && c.part === 'body');
+    expect(umi).toMatchObject({ fe: { keys: ['item', 'qty'] }, missing: [], extra: [] });
+    expect(of('listOrdersUmi', 'body')).toMatchObject({ fe: { keys: ['data', 'params'] } });
+  });
+
+  it('못 푼 mapped 를 가져다 만든 타입 · 인자 하나를 못 푼 IntersectionType 은 대조하지 않고, import 한 키는 푼다', () => {
+    const types = g.types!.decls;
+    expect(types.find((d) => d.id === order('ChildOfExtDto'))!.unresolved).toBe(true);
+    expect(types.find((d) => d.id === order('OrderPagedDto'))!.unresolved).toBe(true);
+    expect(of('createChild', 'body')).toBeUndefined();
+    expect(of('createPaged', 'body')).toBeUndefined();
+    expect(types.find((d) => d.id === order('OrderNoNote2Dto'))!.fields.map((f) => f.name)).toEqual(['item', 'qty']);
   });
 
   it('@Body(\'id\') 처럼 필드 하나만 받는 매개변수 · 타입을 모르는 쪽은 대조하지 않는다', () => {
     expect(of('getOrder', 'body')).toBeUndefined();
-    expect(g.types!.contracts!.every((c) => c.call.startsWith('fe:s:api/orders.ts#'))).toBe(true);
+    expect(g.types!.contracts!.every((c) => c.call.startsWith('fe:s:api/'))).toBe(true);
   });
 });

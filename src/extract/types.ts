@@ -113,13 +113,14 @@ const MAPPED_TYPES = new Set(['PartialType', 'OmitType', 'PickType', 'Intersecti
 function resolveMapped(types: TypeIndex) {
   const done = new Set<string>();
   const visiting = new Set<string>();
+  const jobs = new Map(types.mapped.map((m) => [m.id, m]));
   // 가져온 타입(extends)의 mapped 부터 풀어야 flatFields 가 빈 필드를 읽지 않는다
   const resolve = (id: string) => {
     const d = types.decls.get(id);
     if (!d || done.has(id) || visiting.has(id)) return;
     visiting.add(id);
     for (const b of d.extends ?? []) resolve(b);
-    const job = types.mapped.find((m) => m.id === id);
+    const job = jobs.get(id);
     if (job) {
       const from = new Set<string>();
       const got = evalMapped(job.expr, from);
@@ -148,7 +149,12 @@ function resolveMapped(types: TypeIndex) {
     const fn = expr.getExpression().getText();
     if (fn === 'IntersectionType') {
       const out = new Map<string, TypeField>();
-      for (const arg of expr.getArguments()) for (const [k, v] of evalMapped(arg, from) ?? []) out.set(k, v);
+      for (const arg of expr.getArguments()) {
+        const got = evalMapped(arg, from);
+        // 하나라도 못 풀면 필드를 다 모른다
+        if (!got) return undefined;
+        for (const [k, v] of got) out.set(k, v);
+      }
       return out;
     }
     const base = first && evalMapped(first, from);
@@ -159,7 +165,8 @@ function resolveMapped(types: TypeIndex) {
     if (!keys) return undefined;
     return new Map([...base].filter(([k]) => (fn === 'PickType' ? keys.has(k) : !keys.has(k))));
   };
-  for (const { id } of types.mapped) resolve(id);
+  // mapped 를 가져다 만든 타입(extends)까지 unresolved 를 물려받게 모두 훑는다
+  for (const id of types.decls.keys()) resolve(id);
 }
 
 /** `['a', 'b']` · `[…] as const` · 그것으로 초기화한 const 의 문자열 키 */
@@ -168,7 +175,9 @@ function keysOf(node: Node | undefined): Set<string> | undefined {
   for (let i = 0; cur && i < 4; i++) {
     if (Node.isAsExpression(cur) || Node.isSatisfiesExpression(cur) || Node.isParenthesizedExpression(cur)) cur = cur.getExpression();
     else if (Node.isIdentifier(cur)) {
-      const decl = cur.getSymbol()?.getDeclarations()[0];
+      let symbol = cur.getSymbol();
+      if (symbol?.isAlias()) symbol = symbol.getAliasedSymbol() ?? symbol;
+      const decl = symbol?.getDeclarations()[0];
       cur = decl && Node.isVariableDeclaration(decl) ? decl.getInitializer() : undefined;
     } else break;
   }

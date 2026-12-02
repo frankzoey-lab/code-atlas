@@ -11,3 +11,4 @@ export const OmitType = <T>(c: T, _k: string[]) => c;
 export const PickType = <T>(c: T, _k: string[]) => c;
 export const Patch = (_p?: string) => (_t: unknown, _k: string) => {};
 export const Column = () => (_t: unknown, _k: string) => {};
+export const IntersectionType = <A, B>(a: A, _b: B) => a;
