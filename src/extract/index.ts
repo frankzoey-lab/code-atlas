@@ -123,12 +123,14 @@ export function extractRepo({ repo, config, scope, externals, interfaceBase, ana
       }
     }
     nodes = nodes.filter((n) => keep.has(n.id));
-    // scope 안 타입과, scope 안 노드가 쓰는 타입만 남긴다
-    const uses = types.uses.filter((u) => keep.has(u.by) || u.by.startsWith('t:'));
-    const used = new Set(uses.filter((u) => keep.has(u.by)).map((u) => u.type));
-    const decls = types.decls.filter((d) => d.path === scope || d.path.startsWith(`${scope}/`) || used.has(d.id));
-    const kept = new Set(decls.map((d) => d.id));
-    types = { decls, uses: uses.filter((u) => kept.has(u.type) && (keep.has(u.by) || kept.has(u.by))) };
+    // scope 안 타입과, scope 안(경계 노드 제외) 노드가 쓰는 타입만 남긴다
+    const inScopeIds = new Set(nodes.filter((n) => !n.boundary).map((n) => n.id));
+    const used = new Set(types.uses.filter((u) => inScopeIds.has(u.by)).map((u) => u.type));
+    const kept = new Set(types.decls.filter((d) => d.path === scope || d.path.startsWith(`${scope}/`) || used.has(d.id)).map((d) => d.id));
+    types = {
+      decls: types.decls.filter((d) => kept.has(d.id)).map((d) => (d.extends ? { ...d, extends: d.extends.filter((b) => kept.has(b)) } : d)),
+      uses: types.uses.filter((u) => kept.has(u.type) && (keep.has(u.by) || kept.has(u.by))),
+    };
     if (found) {
       // scope 안(경계 노드 제외)에 걸친 결과만 남긴다
       const inside = new Set(nodes.filter((n) => !n.boundary).map((n) => n.id));

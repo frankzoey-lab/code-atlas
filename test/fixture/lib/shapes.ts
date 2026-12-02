@@ -35,3 +35,13 @@ export function toAdmin(user: User, level: number): Admin {
 }
 
 export const statusOf = (input: CreateUserDto): Status => (input.name ? 'on' : 'off');
+
+export interface UserInput extends Omit<User, 'role'> {
+  password: string;
+}
+
+export type UserPatch = Partial<User> & { reason: string };
+
+export function isAdmin(role: Role.Admin) {
+  return !!role;
+}

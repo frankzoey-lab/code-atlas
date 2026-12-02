@@ -953,7 +953,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     if (!own && !used.length) return '';
     const links = used.map((u) => `<button data-ty="${esc(u.type)}">${esc(tyDecls.get(u.type)?.name ?? u.type)}<span class="role">${esc(T(`ty.role.${u.role}`))}</span></button>`);
     if (own) links.unshift(`<button data-ty="${esc(own.id)}">${esc(T('info.asType'))}</button>`);
-    return `<div><div class="label">${esc(T('info.types'))} (${used.length})</div><div class="an-path">${links.join('')}</div></div>`;
+    return `<div><div class="label">${esc(T('info.types'))}${used.length ? ` (${used.length})` : ''}</div><div class="an-path">${links.join('')}</div></div>`;
   }
 
   function showDetail(id) {
@@ -1789,7 +1789,8 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
   const TYS = { q: '', kinds: new Set(TY_KINDS), unused: false, features: new Set(), view: 'list', limit: TY_STEP };
   const tyByFeature = new Map();
   for (const d of TY?.decls || []) tyByFeature.set(d.feature, (tyByFeature.get(d.feature) || 0) + 1);
-  const tyShown = shown.filter((f) => tyByFeature.has(f.name));
+  // 파일이 지도에 없는 기능(scope 밖에서 끌려온 타입)도 범례에 둔다
+  const tyShown = G.features.filter((f) => tyByFeature.has(f.name));
   TYS.features = new Set(tyShown.map((f) => f.name));
   const tyLegend = document.getElementById('ty-legend');
   if (!TY) document.getElementById('tab-types').hidden = true;
@@ -1816,7 +1817,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       redraw();
     });
     document.getElementById('ty-unused').addEventListener('change', (ev) => { TYS.unused = ev.target.checked; redraw(); });
-    document.getElementById('ty-search').addEventListener('input', (ev) => { TYS.q = ev.target.value.trim().toLowerCase(); redraw(); });
+    document.getElementById('ty-search').addEventListener('input', (ev) => { TYS.q = ev.target.value.trim().toLowerCase(); TYS.pin = undefined; redraw(); });
     tyLegend.addEventListener('change', (ev) => { applyLegendChange(ev, TYS.features); syncLegendEl(tyLegend, TYS.features); redraw(); });
     const tySetAll = (on) => { TYS.features = new Set(on ? tyShown.map((f) => f.name) : []); syncLegendEl(tyLegend, TYS.features); redraw(); };
     document.getElementById('ty-all').addEventListener('click', () => tySetAll(true));
@@ -1826,7 +1827,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       if (ty) { tyOpen(ty.dataset.ty); return; }
       const fn = ev.target.closest('[data-an]');
       if (fn && nodes.has(fn.dataset.an)) { showTab('focus'); fxFocus(fn.dataset.an); return; }
-      if (ev.target.closest('[data-more]')) { TYS.limit += TY_STEP; drawTypes(); }
+      if (ev.target.closest('[data-more]')) { TYS.limit += TY_STEP; drawTypes({ append: true }); }
     });
     // 펼칠 때만 본문을 그린다 (타입이 수천 개라도 목록은 가볍게)
     tyBox.addEventListener('toggle', (ev) => {
@@ -1878,13 +1879,22 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     if (open) parts.push(`<div>${open}</div>`);
     return parts.join('');
   }
-  function drawTypes() {
+  /** append: '더 보기' — 이미 그린(펼쳐 둔) 항목은 두고 뒤에 이어 붙인다 */
+  function drawTypes({ append = false } = {}) {
     if (!TY) return;
     const list = TY.decls.filter((d) => TYS.kinds.has(d.kind) && TYS.features.has(d.feature) && (!TYS.unused || !tyUseCount(d.id)) && tyMatches(d));
-    const items = list.slice(0, TYS.limit).map((d) =>
-      `<details class="an-item ty-item" data-ty-id="${esc(d.id)}"><summary class="an-head">${tyHead(d)}</summary><div class="ty-body"></div></details>`);
+    // 링크로 연 타입은 맨 앞에 (같은 이름 검색 결과가 많아도 보이게)
+    const pinned = list.findIndex((d) => d.id === TYS.pin);
+    if (pinned > 0) list.unshift(...list.splice(pinned, 1));
+    const item = (d) => `<details class="an-item ty-item" data-ty-id="${esc(d.id)}"><summary class="an-head">${tyHead(d)}</summary><div class="ty-body"></div></details>`;
     const more = list.length > TYS.limit ? `<button class="btn ty-more" data-more>${esc(T('ty.more', { n: Math.min(TY_STEP, list.length - TYS.limit) }))}</button>` : '';
-    tyBox.innerHTML = `<div class="an-head">${esc(T('an.shown', { n: list.length, total: TY.decls.length }))}</div>` + (items.join('') || `<p class="empty">${esc(T('an.none'))}</p>`) + more;
+    if (append) {
+      const drawn = tyBox.querySelectorAll('[data-ty-id]').length;
+      tyBox.querySelector('[data-more]')?.remove();
+      tyBox.insertAdjacentHTML('beforeend', list.slice(drawn, TYS.limit).map(item).join('') + more);
+      return;
+    }
+    tyBox.innerHTML = `<div class="an-head">${esc(T('an.shown', { n: list.length, total: TY.decls.length }))}</div>` + (list.slice(0, TYS.limit).map(item).join('') || `<p class="empty">${esc(T('an.none'))}</p>`) + more;
   }
   /** 그 타입을 목록에서 펼쳐 보여 준다 (필터에 가려졌으면 이름으로 찾는다) */
   function tyOpen(id) {
@@ -1896,6 +1906,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       TYS.kinds.add(d.kind);
       TYS.features.add(d.feature);
       TYS.unused = false;
+      TYS.pin = id;
       document.getElementById('ty-search').value = d.name;
       document.getElementById('ty-unused').checked = false;
       for (const c of document.querySelectorAll('#ty-kinds input')) c.checked = TYS.kinds.has(c.dataset.kind);

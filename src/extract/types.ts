@@ -8,7 +8,8 @@ export interface TypeIndex {
   /** 모든 파일을 모은 뒤 푸는 타입 참조 */
   refs: { by: string; role: TypeUse['role']; node: Node; owner?: Node }[];
   /** extends · intersection 으로 가져온 타입 참조 */
-  bases: { id: string; node: Node }[];
+  /** args: `Omit<User, 'id'>` 처럼 lib 제네릭이면 그 타입 인자에서 원본을 찾는다 */
+  bases: { id: string; node: Node; args: Node[] }[];
   /** 지도에 심볼로 올라간 함수들 (본문 참조를 가장 가까운 심볼 함수에 돌린다) */
   owners: Set<ts.Node>;
 }
@@ -37,7 +38,7 @@ export function collectTypes(file: SourceFile, rel: string, feature: string, typ
   for (const decl of file.getInterfaces()) {
     const d = add(decl, decl.getName(), 'interface', decl.isExported());
     d.fields = membersOf(decl.getProperties(), d.id, types);
-    for (const base of decl.getExtends()) types.bases.push({ id: d.id, node: base.getExpression() });
+    for (const base of decl.getExtends()) types.bases.push({ id: d.id, node: base.getExpression(), args: base.getTypeArguments() });
   }
 
   for (const decl of file.getTypeAliases()) {
@@ -49,7 +50,7 @@ export function collectTypes(file: SourceFile, rel: string, feature: string, typ
     if (parts.every((p) => Node.isTypeLiteral(p) || Node.isTypeReference(p)) && parts.some(Node.isTypeLiteral)) {
       for (const p of parts) {
         if (Node.isTypeLiteral(p)) d.fields.push(...membersOf(p.getProperties(), d.id, types));
-        else types.bases.push({ id: d.id, node: p.getTypeName() });
+        else types.bases.push({ id: d.id, node: p.getTypeName(), args: p.getTypeArguments() });
       }
     } else {
       d.text = clip(node.getText(), TEXT_MAX);
@@ -86,7 +87,7 @@ export function addClassType(cls: ClassDeclaration, rel: string, feature: string
   types.decls.set(id, d);
   types.typeOf.set(cls.compilerNode, id);
   const parent = cls.getExtends()?.getExpression();
-  if (parent && Node.isIdentifier(parent)) types.bases.push({ id, node: parent });
+  if (parent && Node.isIdentifier(parent)) types.bases.push({ id, node: parent, args: [] });
 }
 
 function isFunctionInit(init: Node | undefined): boolean {
@@ -140,8 +141,9 @@ export function resolveTypes(types: TypeIndex): { decls: TypeDecl[]; uses: TypeU
       uses.push({ type, by, role });
     }
   }
-  for (const { id, node } of types.bases) {
-    const base = declIdOf(node, types);
+  for (const { id, node, args } of types.bases) {
+    const first = args[0];
+    const base = declIdOf(node, types) ?? (first && Node.isTypeReference(first) ? declIdOf(first.getTypeName(), types) : undefined);
     const d = types.decls.get(id);
     if (!base || !d || base === id || d.extends?.includes(base)) continue;
     (d.extends ??= []).push(base);
@@ -153,7 +155,9 @@ function declIdOf(name: Node, types: TypeIndex): string | undefined {
   let symbol = name.getSymbol();
   if (symbol?.isAlias()) symbol = symbol.getAliasedSymbol() ?? symbol;
   for (const decl of symbol?.getDeclarations() ?? []) {
-    const id = types.typeOf.get(decl.compilerNode);
+    // `Role.Admin` 같은 enum 멤버 타입은 그 enum 으로
+    const owner = Node.isEnumMember(decl) ? decl.getParent() : decl;
+    const id = types.typeOf.get(owner.compilerNode);
     if (id) return id;
   }
   return undefined;

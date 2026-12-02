@@ -121,6 +121,9 @@ describe('extract 타입', () => {
       kind: 'class', node: 's:lib/shapes.ts#CreateUserDto',
       fields: [{ name: 'name', type: 'string' }, { name: 'email', type: 'string', optional: true }, { name: 'tags', type: 'string[]' }],
     });
+    // Omit<User, …> · Partial<User> & {…} 는 User 에서 가져온 것
+    expect(decl('UserInput').extends).toEqual(['t:lib/shapes.ts#User']);
+    expect(decl('UserPatch').extends).toEqual(['t:lib/shapes.ts#User']);
     // 메서드가 있는 class 는 타입이 아니다
     expect(decl('UserService')).toBeUndefined();
   });
@@ -136,7 +139,8 @@ describe('extract 타입', () => {
       'local s:lib/UserCard.tsx#useUsers',
     ].sort());
     // 심볼이 아닌 안쪽 함수(콜백 · 지역 화살표)의 `as …` 는 바깥 함수 몫이다
-    expect(usesOf('Role')).toEqual(['field t:lib/shapes.ts#User', 'local s:lib/UserCard.tsx#loadUser']);
+    // `Role.Admin` 은 Role enum 을 쓰는 것
+    expect(usesOf('Role')).toEqual(['field t:lib/shapes.ts#User', 'local s:lib/UserCard.tsx#loadUser', 'param s:lib/shapes.ts#isAdmin']);
     expect(usesOf('CreateUserDto')).toEqual(['param s:lib/shapes.ts#statusOf']);
     expect(usesOf('Status')).toEqual(['return s:lib/shapes.ts#statusOf']);
   });
@@ -144,6 +148,12 @@ describe('extract 타입', () => {
   it('scope 밖 타입은 scope 안에서 쓸 때만 싣는다', () => {
     const scoped = extract({ repo, config, scope: 'ui' });
     expect(scoped.types?.decls.some((d) => d.path === 'lib/shapes.ts')).toBeFalsy();
+    // scope 밖 타입은 scope 안에서 쓰는 것(User)만 싣고, 그 타입의 extends 에는 실린 타입만 남긴다
+    const card = extract({ repo, config, scope: 'lib/UserCard.tsx' }).types!;
+    const user = card.decls.find((d) => d.id === 't:lib/shapes.ts#User');
+    expect(user).toBeTruthy();
+    expect(user?.extends).toEqual([]);
+    expect(card.decls.some((d) => d.id === 't:lib/shapes.ts#Admin')).toBe(false);
   });
 });
 
