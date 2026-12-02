@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import { findTypeDuplicates } from './analyze/typeDups.js';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { findTypeDuplicates } from './analyze/typeDups.js';
 import { classifyGraph, ClassifyStats } from './classify/jev.js';
 import { loadConfig, ResolvedConfig } from './config.js';
 import { finishAnalysis, FunctionPrint } from './analyze/index.js';

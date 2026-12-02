@@ -28,6 +28,8 @@ describe('중복 타입', () => {
     expect(setOf('PostCopy').map((d) => [d.similarity, d.members.sort()])).toEqual([[1, [t('Post'), t('PostCopy')]]]);
     expect(setOf('BaseEntity').some((d) => d.members.includes(t('Post')))).toBe(false);
     expect(setOf('Tiny')).toEqual([]);
+    // 같은 부모에서 온 필드 8개가 겹칠 뿐인 형제는 중복이 아니다
+    expect(setOf('Invoice')).toEqual([]);
   });
 
   it('--no-analysis 면 없다', () => {

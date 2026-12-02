@@ -8,3 +8,7 @@ export type PostCopy = { id: string; createdAt: string; updatedAt: string; delet
 
 export interface Tiny { id: string; total: number }
 export interface TinyToo { id: string; total: number }
+
+export interface Audited { id: string; createdAt: string; updatedAt: string; createdBy: string; updatedBy: string; version: number; tenant: string; deleted: boolean }
+export interface Invoice extends Audited { amount: number }
+export interface Shipment extends Audited { carrier: string }

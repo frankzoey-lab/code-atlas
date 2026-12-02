@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { findTypeDuplicates } from './analyze/typeDups.js';
 import { dirname, resolve } from 'node:path';
 import picomatch from 'picomatch';
 import { loadConfig, ResolvedConfig } from './config.js';
+import { findTypeDuplicates } from './analyze/typeDups.js';
 import { finishAnalysis, FunctionPrint, prefixAnalysis, RepoAnalysis } from './analyze/index.js';
 import { extractRepo } from './extract/index.js';
 import { AtlasEdge, AtlasGraph, AtlasNode, Feature, OTHER_FEATURE, TypeInfo } from './graph.js';
