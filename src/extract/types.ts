@@ -96,7 +96,9 @@ export function addClassType(cls: ClassDeclaration, rel: string, feature: string
   };
   types.decls.set(id, d);
   types.typeOf.set(cls.compilerNode, id);
-  if (parent && Node.isIdentifier(parent)) types.bases.push({ id, node: parent, args: [] });
+  if (parent && (Node.isIdentifier(parent) || Node.isPropertyAccessExpression(parent))) types.bases.push({ id, node: parent, args: [] });
+  // Mixin(Base) 처럼 mapped 가 아닌 호출로 만든 부모는 필드를 모른다
+  else if (parent && !mapped) d.unresolved = true;
   if (mapped) types.mapped.push({ id, expr: mapped });
 }
 
@@ -242,13 +244,29 @@ export function resolveTypes(types: TypeIndex): { decls: TypeDecl[]; uses: TypeU
     const first = args[0];
     const base = declIdOf(node, types) ?? (first && Node.isTypeReference(first) ? declIdOf(first.getTypeName(), types) : undefined);
     const d = types.decls.get(id);
-    // 지도 밖(패키지 · lib) 타입에서 가져온 필드는 모른다
-    if (d && !base) d.unresolved = true;
+    // 지도 밖(패키지 · lib) 타입에서 가져온 필드는 모른다. 메서드만 있는 부모(TypeORM BaseEntity 등)는 필드를 더하지 않는다
+    if (d && !base && (first && Node.isTypeReference(first) ? true : addsFields(node))) d.unresolved = true;
     if (!base || !d || base === id || d.extends?.includes(base)) continue;
     (d.extends ??= []).push(base);
   }
   resolveMapped(types);
   return { decls: [...types.decls.values()], uses };
+}
+
+/** 부모 타입이 인스턴스 필드를 가질 수 있는지 (선언을 못 찾으면 모르니 그렇다고 본다) */
+function addsFields(node: Node): boolean {
+  let symbol = node.getSymbol();
+  if (symbol?.isAlias()) symbol = symbol.getAliasedSymbol() ?? symbol;
+  const decls = symbol?.getDeclarations() ?? [];
+  if (!decls.length) return true;
+  return decls.some((decl) => {
+    if (Node.isClassDeclaration(decl)) {
+      return decl.getProperties().some((p) => !p.isStatic()) || !!decl.getExtends() || decl.getConstructors().some((c) => c.getParameters().some((p) => p.isParameterProperty()));
+    }
+    if (Node.isInterfaceDeclaration(decl)) return decl.getProperties().length > 0 || decl.getExtends().length > 0;
+    // 변수에 담긴 class 식(`const Base = Mixin(…)`) · type alias 등은 모른다
+    return true;
+  });
 }
 
 export function declIdOf(name: Node, types: TypeIndex): string | undefined {

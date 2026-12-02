@@ -1,4 +1,6 @@
 import { ExternalDto } from 'external-dto';
+import * as base from './base';
+import { Columns, MethodsOnly, Mixin } from './base';
 import { NOTE_KEYS } from './keys';
 import { Body, Column, Controller, IntersectionType, Get, IsOptional, OmitType, Patch, PartialType, PickType, Post, Query } from './decorators';
 
@@ -39,6 +41,20 @@ export class ChildOfExtDto extends ExtPartialDto {
 
 export class ExtChildDto extends ExternalDto {
   note!: string;
+}
+
+export class OrderRecord extends MethodsOnly {
+  id!: string;
+  item!: string;
+  qty!: number;
+}
+
+export class OrderWithColumns extends base.Columns {
+  id!: string;
+}
+
+export class OrderMixed extends Mixin(Columns) {
+  id!: string;
 }
 
 export class OrderPagedDto extends IntersectionType(CreateOrderDto, ExternalDto) {}

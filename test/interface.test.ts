@@ -329,16 +329,8 @@ describe('workspace 타입 대조', () => {
     expect(of('getOrderShadow', 'response')).toBeUndefined();
   });
 
-  it('umi 에서 가져온 request.post(url, { data, params }) 는 data 를 body 로, 이름만 request 인 axios 인스턴스는 아니다', () => {
-    const umi = g.types!.contracts!.find((c) => c.call === 'fe:s:api/umi.ts#createOrderUmi' && c.part === 'body');
-    expect(umi).toMatchObject({ fe: { keys: ['item', 'qty'] }, missing: [], extra: [] });
-    expect(of('listOrdersUmi', 'body')).toMatchObject({ fe: { keys: ['data', 'params'] } });
-  });
-
-  it('umi-request extend(…) 로 만든 wrapper 의 request 도 umi 식, axios.create() 로 만든 request 는 아니다', () => {
-    const umi = (fn: string, file = 'umi') => g.types!.contracts!.find((c) => c.call === `fe:s:api/${file}.ts#${fn}` && c.part === 'body');
-    expect(umi('createOrderWrapped', 'umiWrap')).toMatchObject({ fe: { keys: ['item', 'qty'] }, missing: [], extra: [] });
-    expect(umi('createOrderAxiosNamedRequest')).toMatchObject({ fe: { keys: ['data'] }, extra: ['data'] });
+  it('post 의 두 번째 인자는 늘 body 다 ({ data, params } 모양이어도)', () => {
+    expect(of('postEnvelope', 'body')).toMatchObject({ fe: { keys: ['data', 'params'] } });
   });
 
   it('못 푼 mapped 를 가져다 만든 타입 · 인자 하나를 못 푼 IntersectionType 은 대조하지 않고, import 한 키는 푼다', () => {
@@ -347,6 +339,10 @@ describe('workspace 타입 대조', () => {
     expect(types.find((d) => d.id === order('OrderPagedDto'))!.unresolved).toBe(true);
     // 패키지 타입을 바로 extends 해도 필드를 다 모른다
     expect(types.find((d) => d.id === order('ExtChildDto'))!.unresolved).toBe(true);
+    // 메서드만 있는 부모(BaseEntity 등)는 필드를 더하지 않는다 · ns.Base 는 지도 안 타입으로 · Mixin(…) 은 모른다
+    expect(types.find((d) => d.id === order('OrderRecord'))!.unresolved).toBeUndefined();
+    expect(types.find((d) => d.id === order('OrderWithColumns'))!.extends).toEqual(['be:t:base.ts#Columns']);
+    expect(types.find((d) => d.id === order('OrderMixed'))!.unresolved).toBe(true);
     expect(of('createChild', 'body')).toBeUndefined();
     expect(of('createPaged', 'body')).toBeUndefined();
     expect(types.find((d) => d.id === order('OrderNoNote2Dto'))!.fields.map((f) => f.name)).toEqual(['item', 'qty']);
@@ -354,6 +350,6 @@ describe('workspace 타입 대조', () => {
 
   it('@Body(\'id\') 처럼 필드 하나만 받는 매개변수 · 타입을 모르는 쪽은 대조하지 않는다', () => {
     expect(of('getOrder', 'body')).toBeUndefined();
-    expect(g.types!.contracts!.every((c) => c.call.startsWith('fe:s:api/'))).toBe(true);
+    expect(g.types!.contracts!.every((c) => c.call.startsWith('fe:s:api/orders.ts#'))).toBe(true);
   });
 });

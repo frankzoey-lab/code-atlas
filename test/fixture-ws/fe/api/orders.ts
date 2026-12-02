@@ -69,7 +69,7 @@ export async function getOrderShadow(id: string) {
   return [data].map((data) => data as Order);
 }
 
-export async function listOrdersUmi(page: number) {
+export async function postEnvelope(page: number) {
   return request.post(`${BASE}/orders`, { data: { item: 'x', qty: 1 }, params: { page } });
 }
 
