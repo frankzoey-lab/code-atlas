@@ -80,6 +80,8 @@ export interface AtlasGraph {
   features: Feature[];
   /** 중복 함수 · 호출 순환 · import 순환 (--no-analysis 면 없다) */
   analysis?: Analysis;
+  /** 선언된 타입과 그 사용처 (Types 탭) */
+  types?: TypeInfo;
   /** 기능 그룹 (범례 색 · 설명). workspace 는 repo 를 함께 싣는다 */
   groups?: (FeatureGroup & { repo?: string })[];
   nodes: AtlasNode[];
@@ -116,6 +118,50 @@ export interface DuplicateSet {
 export interface Cycle {
   members: string[];
   path: string[];
+}
+
+export type TypeKind = 'interface' | 'type' | 'enum' | 'class';
+
+export interface TypeField {
+  name: string;
+  /** 적힌 타입 텍스트 (enum 은 초기값). 80자에서 자른다 */
+  type?: string;
+  optional?: boolean;
+}
+
+/** type alias · interface · enum · 필드만 가진 class(DTO) */
+export interface TypeDecl {
+  /** `t:<rel>#<name>` (workspace 는 repo 접두) */
+  id: string;
+  name: string;
+  kind: TypeKind;
+  path: string;
+  line: number;
+  feature: string;
+  exported?: boolean;
+  doc?: string;
+  /** 객체 모양일 때 필드 (enum 은 멤버) */
+  fields: TypeField[];
+  /** union · 함수 타입처럼 필드로 풀지 못한 alias 의 본문 */
+  text?: string;
+  /** 상속 · intersection 으로 가져온 타입 id (이 지도 안에 선언된 것만) */
+  extends?: string[];
+  /** class 면 지도의 class 노드 id */
+  node?: string;
+}
+
+/** 함수가 타입을 매개변수 · 반환 · props 로, 또는 타입이 다른 타입을 필드로 쓴다 */
+export interface TypeUse {
+  type: string;
+  /** 쓰는 쪽: 함수 노드 id 또는 TypeDecl id (field) */
+  by: string;
+  /** local: 함수 본문 안 (`as T` · 변수 타입 · 제네릭 인자) */
+  role: 'param' | 'return' | 'props' | 'local' | 'field';
+}
+
+export interface TypeInfo {
+  decls: TypeDecl[];
+  uses: TypeUse[];
 }
 
 export interface Analysis {

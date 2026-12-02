@@ -98,6 +98,55 @@ describe('extract signature', () => {
   });
 });
 
+describe('extract 타입', () => {
+  let g: AtlasGraph;
+  beforeAll(() => {
+    g = extract({ repo, config });
+  });
+  const decl = (name: string) => g.types!.decls.find((d) => d.id === `t:lib/shapes.ts#${name}`)!;
+  const usesOf = (name: string) =>
+    g.types!.uses.filter((u) => u.type === `t:lib/shapes.ts#${name}`).map((u) => `${u.role} ${u.by}`).sort();
+
+  it('interface · type · enum · 필드만 가진 class 를 필드와 함께 모은다', () => {
+    expect(decl('User')).toMatchObject({
+      kind: 'interface', line: 6, exported: true,
+      fields: [{ name: 'name', type: 'string' }, { name: 'email', type: 'string', optional: true }, { name: 'role', type: 'Role' }],
+      extends: ['t:lib/shapes.ts#Base'],
+    });
+    expect(decl('Base').doc).toBe('기본 사용자');
+    expect(decl('Admin')).toMatchObject({ kind: 'type', fields: [{ name: 'level', type: 'number' }], extends: ['t:lib/shapes.ts#User'] });
+    expect(decl('Status')).toMatchObject({ kind: 'type', fields: [], text: "'on' | 'off'" });
+    expect(decl('Role').fields).toEqual([{ name: 'Admin', type: "'admin'" }, { name: 'Member', type: "'member'" }]);
+    expect(decl('CreateUserDto')).toMatchObject({
+      kind: 'class', node: 's:lib/shapes.ts#CreateUserDto',
+      fields: [{ name: 'name', type: 'string' }, { name: 'email', type: 'string', optional: true }, { name: 'tags', type: 'string[]' }],
+    });
+    // 메서드가 있는 class 는 타입이 아니다
+    expect(decl('UserService')).toBeUndefined();
+  });
+
+  it('매개변수 · 반환 · props · 필드로 쓰는 곳을 모은다 (import 와 Promise<…> 를 따라간다)', () => {
+    expect(usesOf('User')).toEqual([
+      'local s:lib/UserCard.tsx#loadUser',
+      'param s:lib/shapes.ts#toAdmin',
+      'props s:lib/UserCard.tsx#UserBadge',
+      'props s:lib/UserCard.tsx#UserCard',
+      'props s:lib/UserCard.tsx#UserRow',
+      'return s:lib/shapes.ts#UserService.find',
+      'local s:lib/UserCard.tsx#useUsers',
+    ].sort());
+    // 심볼이 아닌 안쪽 함수(콜백 · 지역 화살표)의 `as …` 는 바깥 함수 몫이다
+    expect(usesOf('Role')).toEqual(['field t:lib/shapes.ts#User', 'local s:lib/UserCard.tsx#loadUser']);
+    expect(usesOf('CreateUserDto')).toEqual(['param s:lib/shapes.ts#statusOf']);
+    expect(usesOf('Status')).toEqual(['return s:lib/shapes.ts#statusOf']);
+  });
+
+  it('scope 밖 타입은 scope 안에서 쓸 때만 싣는다', () => {
+    const scoped = extract({ repo, config, scope: 'ui' });
+    expect(scoped.types?.decls.some((d) => d.path === 'lib/shapes.ts')).toBeFalsy();
+  });
+});
+
 describe('extract 패턴', () => {
   let g: AtlasGraph;
   beforeAll(() => {

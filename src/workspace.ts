@@ -4,7 +4,7 @@ import picomatch from 'picomatch';
 import { loadConfig, ResolvedConfig } from './config.js';
 import { finishAnalysis, FunctionPrint, prefixAnalysis, RepoAnalysis } from './analyze/index.js';
 import { extractRepo } from './extract/index.js';
-import { AtlasEdge, AtlasGraph, AtlasNode, Feature, OTHER_FEATURE } from './graph.js';
+import { AtlasEdge, AtlasGraph, AtlasNode, Feature, OTHER_FEATURE, TypeInfo } from './graph.js';
 import { HttpCall, RepoInterfaces, Route } from './interface/collect.js';
 import { PREFIX_MARK } from './interface/url.js';
 import { Msg, t } from './i18n.js';
@@ -117,6 +117,7 @@ export function assembleWorkspace(ws: WorkspaceConfig, repos: ExtractedRepo[]): 
   const groups: NonNullable<AtlasGraph['groups']> = [];
   const ifaces = new Map<string, RepoInterfaces>();
   const analyses: RepoAnalysis[] = [];
+  const types: TypeInfo = { decls: [], uses: [] };
 
   for (const repo of repos) {
     const { graph, interfaces } = repo;
@@ -138,6 +139,13 @@ export function assembleWorkspace(ws: WorkspaceConfig, repos: ExtractedRepo[]): 
     nodes.push({ id: repoId, kind: 'repo', name: repo.name, path: '', feature: featureName(top) });
     for (const e of graph.edges) edges.push({ ...e, source: p(e.source), target: p(e.target) });
     for (const f of graph.features) features.push({ ...f, name: featureName(f.name), repo: repo.name });
+    if (graph.types) {
+      types.decls.push(...graph.types.decls.map((d) => ({
+        ...d, id: p(d.id), feature: featureName(d.feature),
+        ...(d.extends ? { extends: d.extends.map(p) } : {}), ...(d.node ? { node: p(d.node) } : {}),
+      })));
+      types.uses.push(...graph.types.uses.map((u) => ({ ...u, type: p(u.type), by: p(u.by) })));
+    }
     for (const g of graph.groups ?? []) groups.push({ ...g, repo: repo.name });
   }
 
@@ -233,6 +241,7 @@ export function assembleWorkspace(ws: WorkspaceConfig, repos: ExtractedRepo[]): 
     },
     features,
     ...(groups.length ? { groups } : {}),
+    ...(types.decls.length ? { types } : {}),
     nodes,
     edges,
   };
