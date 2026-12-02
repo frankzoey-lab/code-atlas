@@ -224,7 +224,7 @@ function httpCall(
     // axios.post(url, body, config) · axios.get(url, config)
     const withBody = ['post', 'put', 'patch'].includes(verb);
     // umi request.post(url, { data, params }) 처럼 두 번째 인자가 config 키뿐이면 config 다 (axios · 인스턴스는 두 번째가 늘 body)
-    if (withBody && !args[2] && isUmiRequest(receiver) && isConfigOnly(args[1])) {
+    if (withBody && !args[2] && isUmiStyle(receiver) && isConfigOnly(args[1])) {
       return { url: args[0], method: verb.toUpperCase(), prefix, guesses, body: prop(args[1], 'data'), config: args[1] };
     }
     return { url: args[0], method: verb.toUpperCase(), prefix, guesses, body: withBody ? args[1] : undefined, config: objectOf(args[withBody ? 2 : 1]) };
@@ -279,11 +279,26 @@ function joinUrl(prefix: UrlPart[], url: UrlPart[]): UrlPart[] {
 
 const CONFIG_KEYS = new Set(['data', 'params', 'headers', 'timeout', 'responseType', 'withCredentials', 'requestType', 'skipErrorHandler', 'getResponse']);
 
-/** umi · @umijs/max · umi-request 에서 가져온 request (axios 인스턴스 이름이 request 인 것은 아님) */
-function isUmiRequest(receiver: Node): boolean {
-  const decl = Node.isIdentifier(receiver) ? receiver.getSymbol()?.getDeclarations()[0] : undefined;
-  const imp = decl?.getFirstAncestorByKind(SyntaxKind.ImportDeclaration);
-  return !!imp && /^(umi|umi-request|@umijs\/[\w-]+)$/.test(imp.getModuleSpecifierValue());
+/**
+ * umi · umi-request 식 `request` (wrapper · extend(…) 포함). 이름이 request 여도 axios(`axios.create()` · axios 타입)로
+ * 만든 것이 확인되면 아니다
+ */
+function isUmiStyle(receiver: Node): boolean {
+  const name = Node.isPropertyAccessExpression(receiver) ? receiver.getName() : receiver.getText();
+  return name === 'request' && !madeByAxios(receiver);
+}
+
+function madeByAxios(receiver: Node): boolean {
+  let symbol = receiver.getSymbol();
+  if (symbol?.isAlias()) symbol = symbol.getAliasedSymbol() ?? symbol;
+  return (symbol?.getDeclarations() ?? []).some((decl) => {
+    const imp = decl.getFirstAncestorByKind(SyntaxKind.ImportDeclaration);
+    if (imp) return imp.getModuleSpecifierValue() === 'axios';
+    const init = Node.isVariableDeclaration(decl) || Node.isPropertyDeclaration(decl) ? decl.getInitializer()
+      : Node.isExportAssignment(decl) ? decl.getExpression() : undefined;
+    const typeNode = Node.isVariableDeclaration(decl) || Node.isPropertyDeclaration(decl) ? decl.getTypeNode() : undefined;
+    return (!!init && /^axios(\.create\b|$)/.test(init.getText())) || (!!typeNode && /Axios/.test(typeNode.getText()));
+  });
 }
 
 function isConfigOnly(node: Node | undefined): node is ObjectLiteralExpression {

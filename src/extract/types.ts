@@ -242,6 +242,8 @@ export function resolveTypes(types: TypeIndex): { decls: TypeDecl[]; uses: TypeU
     const first = args[0];
     const base = declIdOf(node, types) ?? (first && Node.isTypeReference(first) ? declIdOf(first.getTypeName(), types) : undefined);
     const d = types.decls.get(id);
+    // 지도 밖(패키지 · lib) 타입에서 가져온 필드는 모른다
+    if (d && !base) d.unresolved = true;
     if (!base || !d || base === id || d.extends?.includes(base)) continue;
     (d.extends ??= []).push(base);
   }

@@ -37,6 +37,10 @@ export class ChildOfExtDto extends ExtPartialDto {
   note!: string;
 }
 
+export class ExtChildDto extends ExternalDto {
+  note!: string;
+}
+
 export class OrderPagedDto extends IntersectionType(CreateOrderDto, ExternalDto) {}
 
 export class OrderEntity {

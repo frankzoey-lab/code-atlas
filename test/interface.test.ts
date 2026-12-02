@@ -335,10 +335,18 @@ describe('workspace 타입 대조', () => {
     expect(of('listOrdersUmi', 'body')).toMatchObject({ fe: { keys: ['data', 'params'] } });
   });
 
+  it('umi-request extend(…) 로 만든 wrapper 의 request 도 umi 식, axios.create() 로 만든 request 는 아니다', () => {
+    const umi = (fn: string, file = 'umi') => g.types!.contracts!.find((c) => c.call === `fe:s:api/${file}.ts#${fn}` && c.part === 'body');
+    expect(umi('createOrderWrapped', 'umiWrap')).toMatchObject({ fe: { keys: ['item', 'qty'] }, missing: [], extra: [] });
+    expect(umi('createOrderAxiosNamedRequest')).toMatchObject({ fe: { keys: ['data'] }, extra: ['data'] });
+  });
+
   it('못 푼 mapped 를 가져다 만든 타입 · 인자 하나를 못 푼 IntersectionType 은 대조하지 않고, import 한 키는 푼다', () => {
     const types = g.types!.decls;
     expect(types.find((d) => d.id === order('ChildOfExtDto'))!.unresolved).toBe(true);
     expect(types.find((d) => d.id === order('OrderPagedDto'))!.unresolved).toBe(true);
+    // 패키지 타입을 바로 extends 해도 필드를 다 모른다
+    expect(types.find((d) => d.id === order('ExtChildDto'))!.unresolved).toBe(true);
     expect(of('createChild', 'body')).toBeUndefined();
     expect(of('createPaged', 'body')).toBeUndefined();
     expect(types.find((d) => d.id === order('OrderNoNote2Dto'))!.fields.map((f) => f.name)).toEqual(['item', 'qty']);
