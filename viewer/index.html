@@ -66,8 +66,8 @@ aside.right { border-left: 1px solid var(--line); }
 .an-fn .nm:hover { text-decoration: underline; }
 .an-fn .where { display: block; color: var(--muted); font-family: var(--f-mono); font-size: 11.5px; overflow-wrap: anywhere; }
 .an-path { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 13px; }
-.an-path button, .ty-body button[data-ty] { border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; border-radius: 6px; padding: 2px 8px; cursor: pointer; }
-.an-path button:hover, .ty-body button[data-ty]:hover { border-color: var(--accent); }
+.an-path button, #types button[data-ty] { border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; border-radius: 6px; padding: 2px 8px; cursor: pointer; }
+.an-path button:hover, #types button[data-ty]:hover { border-color: var(--accent); }
 .an-path .arrow { color: var(--muted); }
 .an-kinds label { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .an-kinds .n { color: var(--muted); font-family: var(--f-mono); font-size: 11.5px; }
@@ -85,6 +85,10 @@ aside.right { border-left: 1px solid var(--line); }
 .ty-fields td.t { color: var(--muted); }
 .ty-body .role, .detail .role { color: var(--muted); font-size: 11px; margin-left: 6px; }
 .ty-more { justify-self: start; }
+.ty-compare { margin-top: 6px; }
+.ty-compare tr.diff td { color: var(--accent); }
+.ty-compare tr.miss td:first-child { color: var(--accent); }
+.an-fn [data-ty] { font-weight: 600; }
 .panel { display: grid; gap: 18px; align-content: start; }
 .tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
 .tabs button { border: 0; background: transparent; color: var(--fg); padding: 5px 14px; font: inherit; cursor: pointer; }
@@ -368,7 +372,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       calls: 'Calls', calledBy: 'Called by', handledBy: 'Handled by', calledFrom: 'Called from', listeners: 'Listeners', emitters: 'Emitters',
       outOfScope: 'Out of scope', jev: 'Jev · confidence {c}', jevTitle: 'Feature picked by TypeSafe Jev, not by a path rule',
       callSites: 'Call sites', moreSites: '{n} more', expand: 'Expand', collapse: 'Collapse', 'info.analysis': 'Analysis',
-      'tab.types': 'Types', 'ty.searchPh': 'Type, field or file name', 'ty.view': 'View', 'ty.list': 'All types', 'ty.kinds': 'Kinds', 'ty.k.interface': 'interface', 'ty.k.type': 'type', 'ty.k.enum': 'enum', 'ty.k.class': 'class (fields only)', 'ty.unused': 'Only types nothing uses', 'ty.features': 'Features (number of types)', 'ty.uses': '{n} uses', 'ty.fields': 'Fields ({n})', 'ty.members': 'Members ({n})', 'ty.extends': 'Built from', 'ty.extendedBy': 'Built on by', 'ty.usedBy': 'Used by ({n})', 'ty.noUses': 'Nothing in this map uses it.', 'ty.more': 'Show {n} more', 'ty.role.param': 'param', 'ty.role.return': 'return', 'ty.role.props': 'props', 'ty.role.local': 'in body', 'ty.role.field': 'field', 'info.types': 'Types used', 'info.asType': 'Open as type',
+      'tab.types': 'Types', 'ty.searchPh': 'Type, field or file name', 'ty.view': 'View', 'ty.list': 'All types', 'ty.kinds': 'Kinds', 'ty.k.interface': 'interface', 'ty.k.type': 'type', 'ty.k.enum': 'enum', 'ty.k.class': 'class (fields only)', 'ty.unused': 'Only types nothing uses', 'ty.features': 'Features (number of types)', 'ty.uses': '{n} uses', 'ty.fields': 'Fields ({n})', 'ty.members': 'Members ({n})', 'ty.extends': 'Built from', 'ty.extendedBy': 'Built on by', 'ty.usedBy': 'Used by ({n})', 'ty.noUses': 'Nothing in this map uses it.', 'ty.more': 'Show {n} more', 'ty.role.param': 'param', 'ty.role.return': 'return', 'ty.role.props': 'props', 'ty.role.local': 'in body', 'ty.role.field': 'field', 'info.types': 'Types used', 'info.asType': 'Open as type', 'ty.dups': 'Duplicates', 'ty.identical': 'Same fields · {n} types', 'ty.fieldCount': '{n} fields', 'ty.compare': 'Compare fields', 'ty.dupsOf': 'Same or similar types',
       meta: '{files} files · {symbols} symbols · {edges} edges · {date}',
       'theme.system': 'Theme: system', 'theme.light': 'Theme: light', 'theme.dark': 'Theme: dark', langButton: '한국어',
       openEditor: 'Open in {editor}', 'editor.aria': 'Editor for "open" links', 'editor.none': 'Editor: off',
@@ -401,7 +405,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       calls: '부르는 것', calledBy: '불리는 곳', handledBy: '처리하는 곳', calledFrom: '호출하는 곳', listeners: '받는 곳', emitters: '보내는 곳',
       outOfScope: '범위 밖', jev: 'Jev 분류 · 신뢰도 {c}', jevTitle: '경로 규칙이 아니라 TypeSafe Jev 가 고른 기능',
       callSites: '호출 위치', moreSites: '외 {n}곳', expand: '펼치기', collapse: '접기', 'info.analysis': '분석',
-      'tab.types': '타입', 'ty.searchPh': '타입 · 필드 · 파일 이름', 'ty.view': '보기', 'ty.list': '전체 목록', 'ty.kinds': '종류', 'ty.k.interface': 'interface', 'ty.k.type': 'type', 'ty.k.enum': 'enum', 'ty.k.class': 'class (필드만)', 'ty.unused': '아무도 안 쓰는 타입만', 'ty.features': '기능 (옆 숫자는 타입 수)', 'ty.uses': '사용처 {n}', 'ty.fields': '필드 ({n})', 'ty.members': '멤버 ({n})', 'ty.extends': '가져온 타입', 'ty.extendedBy': '이 타입을 가져다 만든 타입', 'ty.usedBy': '쓰는 곳 ({n})', 'ty.noUses': '이 지도 안에서 쓰는 곳이 없습니다.', 'ty.more': '{n}개 더 보기', 'ty.role.param': '매개변수', 'ty.role.return': '반환', 'ty.role.props': 'props', 'ty.role.local': '본문', 'ty.role.field': '필드', 'info.types': '쓰는 타입', 'info.asType': '타입으로 보기',
+      'tab.types': '타입', 'ty.searchPh': '타입 · 필드 · 파일 이름', 'ty.view': '보기', 'ty.list': '전체 목록', 'ty.kinds': '종류', 'ty.k.interface': 'interface', 'ty.k.type': 'type', 'ty.k.enum': 'enum', 'ty.k.class': 'class (필드만)', 'ty.unused': '아무도 안 쓰는 타입만', 'ty.features': '기능 (옆 숫자는 타입 수)', 'ty.uses': '사용처 {n}', 'ty.fields': '필드 ({n})', 'ty.members': '멤버 ({n})', 'ty.extends': '가져온 타입', 'ty.extendedBy': '이 타입을 가져다 만든 타입', 'ty.usedBy': '쓰는 곳 ({n})', 'ty.noUses': '이 지도 안에서 쓰는 곳이 없습니다.', 'ty.more': '{n}개 더 보기', 'ty.role.param': '매개변수', 'ty.role.return': '반환', 'ty.role.props': 'props', 'ty.role.local': '본문', 'ty.role.field': '필드', 'info.types': '쓰는 타입', 'info.asType': '타입으로 보기', 'ty.dups': '중복', 'ty.identical': '필드가 같음 · 타입 {n}개', 'ty.fieldCount': '필드 {n}', 'ty.compare': '필드 대조', 'ty.dupsOf': '같거나 비슷한 타입',
       meta: '파일 {files} · 심볼 {symbols} · 간선 {edges} · {date}',
       'theme.system': '테마: 시스템', 'theme.light': '테마: 라이트', 'theme.dark': '테마: 다크', langButton: 'English',
       openEditor: '{editor} 에서 열기', 'editor.aria': '"열기" 링크에 쓸 에디터', 'editor.none': '에디터: 끄기',
@@ -1798,7 +1802,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     const kindCount = Object.fromEntries(TY_KINDS.map((k) => [k, TY.decls.filter((d) => d.kind === k).length]));
     document.getElementById('ty-kinds').innerHTML = TY_KINDS.filter((k) => kindCount[k]).map((k) =>
       `<label><span><input type="checkbox" data-kind="${k}" checked autocomplete="off"> <span>${esc(T(`ty.k.${k}`))}</span></span><span class="n">${kindCount[k]}</span></label>`).join('');
-    const views = ['list'];
+    const views = ['list', ...(TY.duplicates?.length ? ['dups'] : [])];
     const viewBox = document.getElementById('ty-views');
     viewBox.style.gridTemplateColumns = `repeat(${views.length}, 1fr)`;
     viewBox.innerHTML = views.map((v) => `<button data-view="${v}" aria-pressed="${v === TYS.view}">${esc(T(`ty.${v}`))}</button>`).join('');
@@ -1832,7 +1836,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     // 펼칠 때만 본문을 그린다 (타입이 수천 개라도 목록은 가볍게)
     tyBox.addEventListener('toggle', (ev) => {
       const el = ev.target;
-      if (el.open && !el.dataset.filled) { el.dataset.filled = '1'; el.querySelector('.ty-body').innerHTML = tyBody(tyDecls.get(el.dataset.tyId)); }
+      if (el.open && el.dataset.tyId && !el.dataset.filled) { el.dataset.filled = '1'; el.querySelector('.ty-body').innerHTML = tyBody(tyDecls.get(el.dataset.tyId)); }
     }, true);
   }
   const tyDecls = new Map((TY?.decls || []).map((d) => [d.id, d]));
@@ -1850,6 +1854,12 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     if (!tyExtendedBy.has(b)) tyExtendedBy.set(b, []);
     tyExtendedBy.get(b).push(d.id);
   }
+  const tyDupOf = new Map();
+  for (const set of TY?.duplicates || []) for (const m of set.members) {
+    if (!tyDupOf.has(m)) tyDupOf.set(m, []);
+    tyDupOf.get(m).push(set);
+  }
+  const tyDupHead = (set) => (set.similarity === 1 ? T('ty.identical', { n: set.members.length }) : T('an.similar', { pct: Math.round(set.similarity * 100) }));
   const tyUseCount = (id) => (tyUsesOf.get(id)?.length || 0) + (tyExtendedBy.get(id)?.length || 0);
   const tyMatches = (d) => {
     if (!TYS.q) return true;
@@ -1867,6 +1877,9 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       const rows = d.fields.map((f) => `<tr><td>${esc(f.name)}${f.optional ? '?' : ''}</td><td class="t">${esc(f.type ?? '')}</td></tr>`).join('');
       parts.push(`<div><div class="label">${esc(T(d.kind === 'enum' ? 'ty.members' : 'ty.fields', { n: d.fields.length }))}</div><table class="ty-fields">${rows}</table></div>`);
     }
+    const dups = tyDupOf.get(d.id) || [];
+    if (dups.length) parts.push(`<div><div class="label">${esc(T('ty.dupsOf'))}</div><div class="info-list">${dups.map((set) =>
+      `<div class="info-row"><div class="an-head"><span>${esc(tyDupHead(set))}</span></div><div class="an-path">${set.members.filter((m) => m !== d.id).map(tyLink).join('')}</div></div>`).join('')}</div></div>`);
     const ext = tyExtendedBy.get(d.id) || [];
     if (ext.length) parts.push(`<div><div class="label">${esc(T('ty.extendedBy'))}</div><div class="an-path">${ext.map(tyLink).join('')}</div></div>`);
     const uses = tyUsesOf.get(d.id) || [];
@@ -1879,9 +1892,51 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     if (open) parts.push(`<div>${open}</div>`);
     return parts.join('');
   }
+  /** 가져온 타입까지 펼친 필드 (이름 → 타입 텍스트) */
+  function tyAllFields(d, seen = new Set()) {
+    const out = new Map();
+    for (const b of d.extends || []) {
+      const base = tyDecls.get(b);
+      if (!base || seen.has(b)) continue;
+      seen.add(b);
+      for (const [k, v] of tyAllFields(base, seen)) out.set(k, v);
+    }
+    for (const f of d.fields) out.set(f.name, `${f.optional ? '?: ' : ''}${f.type ?? ''}`);
+    return out;
+  }
+  /** 묶음의 필드 대조: 모두 가진 필드 (타입이 다르면 강조) · 일부만 가진 필드 */
+  function tyCompare(set) {
+    const ds = set.members.map((m) => tyDecls.get(m)).filter(Boolean);
+    const maps = ds.map((d) => tyAllFields(d));
+    const names = [...new Set(maps.flatMap((m) => [...m.keys()]))];
+    const rows = names.map((name) => {
+      const vals = maps.map((m) => m.get(name));
+      const missing = vals.some((v) => v === undefined);
+      const differs = !missing && new Set(vals).size > 1;
+      const cells = vals.map((v) => `<td class="t">${v === undefined ? '—' : esc(v)}</td>`).join('');
+      return { missing, differs, html: `<tr class="${missing ? 'miss' : differs ? 'diff' : ''}"><td>${esc(name)}</td>${cells}</tr>` };
+    });
+    rows.sort((a, b) => Number(b.missing) - Number(a.missing) || Number(b.differs) - Number(a.differs));
+    const head = `<tr><td></td>${ds.map((d) => `<td>${tyLink(d.id)}</td>`).join('')}</tr>`;
+    return `<table class="ty-fields ty-compare">${head}${rows.map((r) => r.html).join('')}</table>`;
+  }
+  function drawTypeDups() {
+    const all = TY.duplicates || [];
+    const ok = (id) => { const d = tyDecls.get(id); return d && TYS.kinds.has(d.kind) && TYS.features.has(d.feature); };
+    const list = all.filter((set) => set.members.some(ok) && (!TYS.q || set.members.some((m) => tyMatches(tyDecls.get(m)))));
+    const items = list.slice(0, TYS.limit).map((set) => `<div class="an-item"><div class="an-head"><b>${esc(tyDupHead(set))}</b><span>${esc(T('ty.fieldCount', { n: set.fields }))}</span></div>
+      <div class="an-members${set.members.length === 2 ? ' pair' : ''}">${set.members.map((m) => {
+        const d = tyDecls.get(m);
+        return `<div class="an-fn"><span class="dot" style="background:${safeColor(color[d?.feature])}"></span><span>${tyLink(m)} <span class="an-badge">${esc(d?.kind ?? '')}</span><span class="where">${esc(d ? `${d.path}:${d.line}` : m)}</span></span><span></span></div>`;
+      }).join('')}</div>
+      <details><summary class="an-head">${esc(T('ty.compare'))}</summary>${tyCompare(set)}</details></div>`);
+    const more = list.length > TYS.limit ? `<button class="btn ty-more" data-more>${esc(T('ty.more', { n: Math.min(TY_STEP, list.length - TYS.limit) }))}</button>` : '';
+    tyBox.innerHTML = `<div class="an-head">${esc(T('an.shown', { n: list.length, total: all.length }))}</div>` + (items.join('') || `<p class="empty">${esc(T('an.none'))}</p>`) + more;
+  }
   /** append: '더 보기' — 이미 그린(펼쳐 둔) 항목은 두고 뒤에 이어 붙인다 */
   function drawTypes({ append = false } = {}) {
     if (!TY) return;
+    if (TYS.view === 'dups') return drawTypeDups();
     const list = TY.decls.filter((d) => TYS.kinds.has(d.kind) && TYS.features.has(d.feature) && (!TYS.unused || !tyUseCount(d.id)) && tyMatches(d));
     // 링크로 연 타입은 맨 앞에 (같은 이름 검색 결과가 많아도 보이게)
     const pinned = list.findIndex((d) => d.id === TYS.pin);
@@ -1900,6 +1955,11 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
   function tyOpen(id) {
     const d = tyDecls.get(id);
     if (!d) return;
+    if (TYS.view !== 'list') {
+      TYS.view = 'list';
+      for (const x of document.getElementById('ty-views').children) x.setAttribute('aria-pressed', String(x.dataset.view === 'list'));
+      drawTypes();
+    }
     let el = tyBox.querySelector(`[data-ty-id="${CSS.escape(id)}"]`);
     if (!el) {
       TYS.q = d.name.toLowerCase();
