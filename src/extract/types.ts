@@ -79,7 +79,7 @@ export function addClassType(cls: ClassDeclaration, rel: string, feature: string
   const mapped = parent && Node.isCallExpression(parent) && MAPPED_TYPES.has(parent.getExpression().getText()) ? parent : undefined;
   if ((!props.length && !mapped) || props.length !== cls.getProperties().length) return;
   // class-validator 데코레이터가 붙은 요청 DTO 에서만 기본값을 '안 보내도 됨'으로 본다 (응답 DTO · entity 는 아님)
-  const validated = props.some((p) => p.getDecorators().length);
+  const validated = props.some((p) => p.getDecorators().some((dec) => VALIDATORS.test(dec.getName())));
   const name = cls.getName() ?? 'default';
   const base = `t:${rel}#${name}`;
   const id = types.decls.has(base) ? `${base}~${cls.getStartLineNumber()}` : base;
@@ -100,6 +100,9 @@ export function addClassType(cls: ClassDeclaration, rel: string, feature: string
   if (mapped) types.mapped.push({ id, expr: mapped });
 }
 
+/** class-validator · class-transformer 데코레이터 (@Column · @ApiProperty 는 아님) */
+const VALIDATORS = /^(Is[A-Z]\w*|Validate\w*|Min\w*|Max\w*|Length|Matches|Array\w+|Allow|Equals|NotEquals|Contains|NotContains|Type|Transform)$/;
+
 /** @nestjs/mapped-types · @nestjs/swagger 의 DTO 변환 */
 const MAPPED_TYPES = new Set(['PartialType', 'OmitType', 'PickType', 'IntersectionType']);
 
@@ -110,22 +113,28 @@ const MAPPED_TYPES = new Set(['PartialType', 'OmitType', 'PickType', 'Intersecti
 function resolveMapped(types: TypeIndex) {
   const done = new Set<string>();
   const visiting = new Set<string>();
-  const fieldsOfDecl = (id: string): Map<string, TypeField> => {
-    const d = types.decls.get(id)!;
-    if (!done.has(id) && !visiting.has(id)) {
-      const job = types.mapped.find((m) => m.id === id);
-      if (job) {
-        visiting.add(id);
-        const from = new Set<string>();
-        const got = evalMapped(job.expr, from);
-        visiting.delete(id);
-        const own = new Set(d.fields.map((f) => f.name));
-        d.fields = [...[...(got?.values() ?? [])].filter((f) => !own.has(f.name)), ...d.fields];
-        if (from.size) d.from = [...from];
-      }
-      done.add(id);
+  // 가져온 타입(extends)의 mapped 부터 풀어야 flatFields 가 빈 필드를 읽지 않는다
+  const resolve = (id: string) => {
+    const d = types.decls.get(id);
+    if (!d || done.has(id) || visiting.has(id)) return;
+    visiting.add(id);
+    for (const b of d.extends ?? []) resolve(b);
+    const job = types.mapped.find((m) => m.id === id);
+    if (job) {
+      const from = new Set<string>();
+      const got = evalMapped(job.expr, from);
+      const own = new Set(d.fields.map((f) => f.name));
+      d.fields = [...[...(got?.values() ?? [])].filter((f) => !own.has(f.name)), ...d.fields];
+      if (from.size) d.from = [...from];
+      if (!got || [...from].some((f) => types.decls.get(f)?.unresolved)) d.unresolved = true;
     }
-    return flatFields(d, types.decls);
+    if (d.extends?.some((b) => types.decls.get(b)?.unresolved)) d.unresolved = true;
+    visiting.delete(id);
+    done.add(id);
+  };
+  const fieldsOfDecl = (id: string): Map<string, TypeField> => {
+    resolve(id);
+    return flatFields(types.decls.get(id)!, types.decls);
   };
   const evalMapped = (expr: Node, from: Set<string>): Map<string, TypeField> | undefined => {
     if (Node.isIdentifier(expr)) {
@@ -145,13 +154,28 @@ function resolveMapped(types: TypeIndex) {
     const base = first && evalMapped(first, from);
     if (!base) return undefined;
     if (fn === 'PartialType') return new Map([...base].map(([k, v]) => [k, { ...v, optional: true }]));
-    const keys = rest[0] && Node.isArrayLiteralExpression(rest[0])
-      ? new Set(rest[0].getElements().filter(Node.isStringLiteral).map((e) => e.getLiteralValue()))
-      : undefined;
-    if (!keys) return base;
+    // 키를 모르면(변수 · 계산) 필드도 모른다
+    const keys = keysOf(rest[0]);
+    if (!keys) return undefined;
     return new Map([...base].filter(([k]) => (fn === 'PickType' ? keys.has(k) : !keys.has(k))));
   };
-  for (const { id } of types.mapped) fieldsOfDecl(id);
+  for (const { id } of types.mapped) resolve(id);
+}
+
+/** `['a', 'b']` · `[…] as const` · 그것으로 초기화한 const 의 문자열 키 */
+function keysOf(node: Node | undefined): Set<string> | undefined {
+  let cur = node;
+  for (let i = 0; cur && i < 4; i++) {
+    if (Node.isAsExpression(cur) || Node.isSatisfiesExpression(cur) || Node.isParenthesizedExpression(cur)) cur = cur.getExpression();
+    else if (Node.isIdentifier(cur)) {
+      const decl = cur.getSymbol()?.getDeclarations()[0];
+      cur = decl && Node.isVariableDeclaration(decl) ? decl.getInitializer() : undefined;
+    } else break;
+  }
+  if (!cur || !Node.isArrayLiteralExpression(cur)) return undefined;
+  const els = cur.getElements();
+  if (!els.every((e) => Node.isStringLiteral(e) || Node.isNoSubstitutionTemplateLiteral(e))) return undefined;
+  return new Set(els.map((e) => (e as unknown as { getLiteralValue(): string }).getLiteralValue()));
 }
 
 function isFunctionInit(init: Node | undefined): boolean {

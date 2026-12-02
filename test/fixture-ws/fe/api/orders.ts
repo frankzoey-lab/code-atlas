@@ -72,3 +72,17 @@ export async function getOrderShadow(id: string) {
 export async function listOrdersUmi(page: number) {
   return request.post(`${BASE}/orders`, { data: { item: 'x', qty: 1 }, params: { page } });
 }
+
+export async function createOrderDyn() {
+  return axios.post(`${BASE}/orders/dyn`, { item: 'x' });
+}
+
+export async function createOrderChecked(item: string) {
+  const body = { item, qty: 1 };
+  if (body.qty >= 1) body.qty += 0;
+  return axios.post(`${BASE}/orders`, body);
+}
+
+export async function createOrderEnvelope() {
+  return axios.post(`${BASE}/orders`, { data: 1, params: 2 });
+}

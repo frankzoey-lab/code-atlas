@@ -223,8 +223,8 @@ function httpCall(
     }
     // axios.post(url, body, config) · axios.get(url, config)
     const withBody = ['post', 'put', 'patch'].includes(verb);
-    // umi request.post(url, { data, params }) 처럼 두 번째 인자가 config 키뿐이면 config 다
-    if (withBody && !args[2] && isConfigOnly(args[1])) {
+    // umi request.post(url, { data, params }) 처럼 두 번째 인자가 config 키뿐이면 config 다 (axios · 인스턴스는 두 번째가 늘 body)
+    if (withBody && !args[2] && /(^|\.)request$/.test(receiver.getText()) && isConfigOnly(args[1])) {
       return { url: args[0], method: verb.toUpperCase(), prefix, guesses, body: prop(args[1], 'data'), config: args[1] };
     }
     return { url: args[0], method: verb.toUpperCase(), prefix, guesses, body: withBody ? args[1] : undefined, config: objectOf(args[withBody ? 2 : 1]) };

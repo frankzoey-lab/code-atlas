@@ -323,7 +323,7 @@ export function compareContract(call: HttpCall, route: Route, from: string, to: 
   const out: Contract[] = [];
   const fieldsOf = (id: string) => {
     const d = byId.get(id);
-    return d ? flatFields(d, byId) : undefined;
+    return d && !d.unresolved ? flatFields(d, byId) : undefined;
   };
   const base = { endpoint, call: `${from}:${call.owner}`, line: call.line, handler: `${to}:${route.handler}` };
   for (const part of ['body', 'query'] as const) {

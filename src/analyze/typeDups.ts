@@ -26,16 +26,22 @@ export function findTypeDuplicates(decls: TypeDecl[], minSimilarity: number): Ty
   const byId = new Map(decls.map((d) => [d.id, d]));
   const fieldsOf = new Map<string, Set<string>>();
   const ancestorsOf = new Map<string, Set<string>>();
+  const addAncestors = (id: string, ancestors: Set<string>) => {
+    if (ancestors.has(id)) return;
+    ancestors.add(id);
+    const d = byId.get(id);
+    for (const b of [...(d?.extends ?? []), ...(d?.from ?? [])]) addAncestors(b, ancestors);
+  };
   const collect = (d: TypeDecl, names: Set<string>, ancestors: Set<string>) => {
     for (const f of d.fields) names.add(f.name);
-    // 변환으로 가져온 원본은 관계만 (필드는 이미 들어 있다)
-    for (const b of d.from ?? []) ancestors.add(b);
     for (const b of d.extends ?? []) {
       if (ancestors.has(b)) continue;
       ancestors.add(b);
       const base = byId.get(b);
       if (base) collect(base, names, ancestors);
     }
+    // 변환으로 가져온 원본과 그 조상은 관계만 (필드는 이미 들어 있다)
+    for (const b of d.from ?? []) addAncestors(b, ancestors);
   };
   for (const d of decls) {
     const names = new Set<string>();
@@ -44,7 +50,7 @@ export function findTypeDuplicates(decls: TypeDecl[], minSimilarity: number): Ty
     fieldsOf.set(d.id, names);
     ancestorsOf.set(d.id, ancestors);
   }
-  const related = (a: string, b: string) => ancestorsOf.get(a)!.has(b) || ancestorsOf.get(b)!.has(a);
+  const isRelated = (a: string, b: string) => ancestorsOf.get(a)!.has(b) || ancestorsOf.get(b)!.has(a);
   const sharedAncestorFields = (a: string, b: string) => {
     const out = new Set<string>();
     for (const x of ancestorsOf.get(a)!) if (ancestorsOf.get(b)!.has(x)) for (const n of fieldsOf.get(x) ?? []) out.add(n);
@@ -65,7 +71,7 @@ export function findTypeDuplicates(decls: TypeDecl[], minSimilarity: number): Ty
   for (const list of byKey.values()) {
     list.sort((x, y) => x.id.localeCompare(y.id));
     reps.push(list[0]);
-    const members = list.filter((d, i) => !list.some((e, j) => j < i && related(e.id, d.id)));
+    const members = list.filter((d, i) => !list.some((e, j) => j < i && isRelated(e.id, d.id)));
     if (members.length > 1) out.push({ members: members.map((d) => d.id), similarity: 1, fields: fieldsOf.get(members[0].id)!.size });
   }
 
@@ -88,7 +94,7 @@ export function findTypeDuplicates(decls: TypeDecl[], minSimilarity: number): Ty
       const other = reps[j];
       const theirs = fieldsOf.get(other.id)!;
       let similarity = inter / (mine.size + theirs.size - inter);
-      if (similarity < minSimilarity || related(d.id, other.id)) continue;
+      if (similarity < minSimilarity || isRelated(d.id, other.id)) continue;
       // 같은 부모(BaseEntity 등)를 가져다 만든 형제는 부모에서 온 필드를 빼고 다시 잰다
       const inherited = sharedAncestorFields(d.id, other.id);
       if (inherited.size) {

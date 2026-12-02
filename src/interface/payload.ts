@@ -77,19 +77,23 @@ export function payloadOf(node: Node | undefined, types: TypeIndex): Payload | u
     if (!init || !(Node.isObjectLiteralExpression(init) || Node.isAsExpression(init))) return undefined;
     const found = payloadOf(init, types);
     // const body = { a }; body.b = 1 처럼 만든 뒤 고치면 키를 다 모른다
-    return found?.keys && isMutated(node.getText(), decl) ? { ...found, open: true } : found;
+    return found?.keys && isMutated(decl) ? { ...found, open: true } : found;
   }
   return undefined;
 }
 
-function isMutated(name: string, decl: Node): boolean {
+const ASSIGN_OPS = new Set([SyntaxKind.EqualsToken, SyntaxKind.QuestionQuestionEqualsToken, SyntaxKind.BarBarEqualsToken, SyntaxKind.AmpersandAmpersandEqualsToken]);
+
+/** 이 변수의 최상위 키를 만든 뒤 더하거나(`x.k = …` · `x[k] = …`) `Object.assign(x, …)` 로 고치는지 */
+function isMutated(decl: Node): boolean {
   const scope = decl.getFirstAncestor((a) => Node.isBlock(a) || Node.isSourceFile(a)) ?? decl.getSourceFile();
+  const isThis = (node: Node | undefined) => !!node && Node.isIdentifier(node) && node.getSymbol()?.getDeclarations()[0] === decl;
   return scope.getDescendantsOfKind(SyntaxKind.BinaryExpression).some((b) => {
     const left = b.getLeft();
-    return b.getOperatorToken().getText().endsWith('=') && !['==', '===', '!=', '!=='].includes(b.getOperatorToken().getText())
-      && (Node.isPropertyAccessExpression(left) || Node.isElementAccessExpression(left)) && rootOf(left)?.getText() === name;
+    return ASSIGN_OPS.has(b.getOperatorToken().getKind())
+      && (Node.isPropertyAccessExpression(left) || Node.isElementAccessExpression(left)) && isThis(left.getExpression());
   }) || scope.getDescendantsOfKind(SyntaxKind.CallExpression).some((c) =>
-    c.getExpression().getText() === 'Object.assign' && c.getArguments()[0]?.getText() === name);
+    c.getExpression().getText() === 'Object.assign' && isThis(c.getArguments()[0]));
 }
 
 /**

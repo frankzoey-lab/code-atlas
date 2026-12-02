@@ -277,6 +277,23 @@ describe('workspace 타입 대조', () => {
     expect(types.find((d) => d.id === order('OrderKeyDto'))!.fields.map((f) => f.name)).toEqual(['item']);
   });
 
+  it('mapped 조상이 뒤에 있어도 · `as const` 키도 풀고, 키가 변수면 대조하지 않는다', () => {
+    const types = g.types!.decls;
+    const fields = (n: string) => types.find((d) => d.id === order(n))!.fields.map((f) => f.name);
+    expect(fields('PatchMidDto').sort()).toEqual(['item', 'qty']);
+    expect(fields('OrderNoNoteDto')).toEqual(['item', 'qty']);
+    expect(types.find((d) => d.id === order('OrderDynDto'))!.unresolved).toBe(true);
+    expect(of('createOrderDyn', 'body')).toBeUndefined();
+    // class-validator 데코레이터가 없는 entity 의 기본값은 선택이 아니다
+    expect(types.find((d) => d.id === order('OrderEntity'))!.fields.find((f) => f.name === 'status')?.optional).toBeUndefined();
+  });
+
+  it('비교 · 복합 대입은 고친 것이 아니고, axios 의 { data, params } 는 body 다', () => {
+    expect(of('createOrderChecked', 'body')).toMatchObject({ fe: { keys: ['item', 'qty'] }, missing: [], extra: [] });
+    expect(of('createOrderChecked', 'body')?.fe.open).toBeUndefined();
+    expect(of('createOrderEnvelope', 'body')).toMatchObject({ fe: { keys: ['data', 'params'] }, missing: ['item', 'qty'] });
+  });
+
   it('spread 가 있으면 빠진 필드는 모른다 (짐작)', () => {
     expect(of('createOrderLoose', 'body')).toMatchObject({ fe: { keys: ['item', 'qty'], open: true }, missing: [], extra: [], guess: true });
   });

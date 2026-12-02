@@ -1,4 +1,4 @@
-import { Body, Controller, Get, IsOptional, OmitType, Patch, PartialType, PickType, Post, Query } from './decorators';
+import { Body, Column, Controller, Get, IsOptional, OmitType, Patch, PartialType, PickType, Post, Query } from './decorators';
 
 export class CreateOrderDto {
   item!: string;
@@ -12,6 +12,26 @@ export class UpdateOrderDto extends PartialType(OmitType(CreateOrderDto, ['note'
 }
 
 export class OrderKeyDto extends PickType(CreateOrderDto, ['item']) {}
+
+// 가져온 타입(MidDto)의 조상이 mapped 이고 뒤에 선언돼도 필드를 다 푼다
+export class PatchMidDto extends PartialType(MidDto) {}
+
+export class MidDto extends KeyBaseDto {
+  qty!: number;
+}
+
+export class KeyBaseDto extends PickType(CreateOrderDto, ['item']) {}
+
+export class OrderNoNoteDto extends OmitType(CreateOrderDto, ['note'] as const) {}
+
+const DYN_KEYS = Object.keys({ note: 1 });
+export class OrderDynDto extends OmitType(CreateOrderDto, DYN_KEYS) {}
+
+export class OrderEntity {
+  @Column()
+  status = 'active';
+  id!: string;
+}
 
 export class ListOrdersQuery {
   page!: number;
@@ -42,6 +62,11 @@ export class OrdersController {
   @Patch(':id')
   update(@Body() dto: UpdateOrderDto): OrderKeyDto {
     return { item: dto.item ?? '' };
+  }
+
+  @Post('dyn')
+  dyn(@Body() dto: OrderDynDto): OrderDto {
+    return { id: '', item: '', qty: dto ? 0 : 1 };
   }
 
   @Get(':id')

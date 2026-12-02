@@ -148,6 +148,8 @@ export interface TypeDecl {
   extends?: string[];
   /** `PartialType(X)` · `OmitType(X, …)` 처럼 변환해 필드를 가져온 원본 (그 필드는 fields 에 이미 들어 있다) */
   from?: string[];
+  /** 변환으로 가져온 필드를 다 풀지 못함 (원본이 지도 밖 · 키가 변수). 대조하지 않는다 */
+  unresolved?: boolean;
   /** class 면 지도의 class 노드 id */
   node?: string;
 }
