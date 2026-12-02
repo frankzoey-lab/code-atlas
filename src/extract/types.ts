@@ -1,4 +1,5 @@
 import { ClassDeclaration, Node, SourceFile, SyntaxKind, ts } from 'ts-morph';
+import { flatFields } from '../analyze/typeDups.js';
 import { TypeDecl, TypeField, TypeUse } from '../graph.js';
 
 export interface TypeIndex {
@@ -10,11 +11,13 @@ export interface TypeIndex {
   /** extends · intersection 으로 가져온 타입 참조 */
   /** args: `Omit<User, 'id'>` 처럼 lib 제네릭이면 그 타입 인자에서 원본을 찾는다 */
   bases: { id: string; node: Node; args: Node[] }[];
+  /** `extends PartialType(X)` 처럼 DTO 변환 함수로 만든 class */
+  mapped: { id: string; expr: Node }[];
   /** 지도에 심볼로 올라간 함수들 (본문 참조를 가장 가까운 심볼 함수에 돌린다) */
   owners: Set<ts.Node>;
 }
 
-export const newTypeIndex = (): TypeIndex => ({ decls: new Map(), typeOf: new Map(), refs: [], bases: [], owners: new Set() });
+export const newTypeIndex = (): TypeIndex => ({ decls: new Map(), typeOf: new Map(), refs: [], bases: [], mapped: [], owners: new Set() });
 
 const FIELD_TYPE_MAX = 80;
 const TEXT_MAX = 160;
@@ -71,7 +74,12 @@ export function collectTypes(file: SourceFile, rel: string, feature: string, typ
 export function addClassType(cls: ClassDeclaration, rel: string, feature: string, nodeId: string, types: TypeIndex, docOf: (n: Node) => string | undefined) {
   if (cls.getMethods().length) return;
   const props = cls.getProperties().filter((p) => !isFunctionInit(p.getInitializer()));
-  if (!props.length || props.length !== cls.getProperties().length) return;
+  const parent = cls.getExtends()?.getExpression();
+  // class UpdateDto extends PartialType(CreateDto) {} 는 필드가 없어도 타입이다
+  const mapped = parent && Node.isCallExpression(parent) && MAPPED_TYPES.has(parent.getExpression().getText()) ? parent : undefined;
+  if ((!props.length && !mapped) || props.length !== cls.getProperties().length) return;
+  // class-validator 데코레이터가 붙은 요청 DTO 에서만 기본값을 '안 보내도 됨'으로 본다 (응답 DTO · entity 는 아님)
+  const validated = props.some((p) => p.getDecorators().length);
   const name = cls.getName() ?? 'default';
   const base = `t:${rel}#${name}`;
   const id = types.decls.has(base) ? `${base}~${cls.getStartLineNumber()}` : base;
@@ -82,14 +90,68 @@ export function addClassType(cls: ClassDeclaration, rel: string, feature: string
       if (typeNode) types.refs.push({ by: id, role: 'field', node: typeNode });
       const type = typeNode?.getText() ?? p.getInitializer()?.getText();
       // `?` 말고도 class-validator 의 @IsOptional() · 기본값이 있으면 안 보내도 된다
-      const optional = p.hasQuestionToken() || !!p.getDecorator('IsOptional') || !!p.getInitializer();
+      const optional = p.hasQuestionToken() || !!p.getDecorator('IsOptional') || (validated && !!p.getInitializer());
       return { name: p.getName(), ...(type ? { type: clip(type, FIELD_TYPE_MAX) } : {}), ...(optional ? { optional: true } : {}) };
     }),
   };
   types.decls.set(id, d);
   types.typeOf.set(cls.compilerNode, id);
-  const parent = cls.getExtends()?.getExpression();
   if (parent && Node.isIdentifier(parent)) types.bases.push({ id, node: parent, args: [] });
+  if (mapped) types.mapped.push({ id, expr: mapped });
+}
+
+/** @nestjs/mapped-types · @nestjs/swagger 의 DTO 변환 */
+const MAPPED_TYPES = new Set(['PartialType', 'OmitType', 'PickType', 'IntersectionType']);
+
+/**
+ * `PartialType(OmitType(CreateDto, ['id']))` 를 필드로 푼다. 가져온 필드는 이 타입의 필드로 싣고
+ * (Partial 이면 optional), 원본은 `from` 에 남긴다
+ */
+function resolveMapped(types: TypeIndex) {
+  const done = new Set<string>();
+  const visiting = new Set<string>();
+  const fieldsOfDecl = (id: string): Map<string, TypeField> => {
+    const d = types.decls.get(id)!;
+    if (!done.has(id) && !visiting.has(id)) {
+      const job = types.mapped.find((m) => m.id === id);
+      if (job) {
+        visiting.add(id);
+        const from = new Set<string>();
+        const got = evalMapped(job.expr, from);
+        visiting.delete(id);
+        const own = new Set(d.fields.map((f) => f.name));
+        d.fields = [...[...(got?.values() ?? [])].filter((f) => !own.has(f.name)), ...d.fields];
+        if (from.size) d.from = [...from];
+      }
+      done.add(id);
+    }
+    return flatFields(d, types.decls);
+  };
+  const evalMapped = (expr: Node, from: Set<string>): Map<string, TypeField> | undefined => {
+    if (Node.isIdentifier(expr)) {
+      const id = declIdOf(expr, types);
+      if (!id) return undefined;
+      from.add(id);
+      return fieldsOfDecl(id);
+    }
+    if (!Node.isCallExpression(expr)) return undefined;
+    const [first, ...rest] = expr.getArguments();
+    const fn = expr.getExpression().getText();
+    if (fn === 'IntersectionType') {
+      const out = new Map<string, TypeField>();
+      for (const arg of expr.getArguments()) for (const [k, v] of evalMapped(arg, from) ?? []) out.set(k, v);
+      return out;
+    }
+    const base = first && evalMapped(first, from);
+    if (!base) return undefined;
+    if (fn === 'PartialType') return new Map([...base].map(([k, v]) => [k, { ...v, optional: true }]));
+    const keys = rest[0] && Node.isArrayLiteralExpression(rest[0])
+      ? new Set(rest[0].getElements().filter(Node.isStringLiteral).map((e) => e.getLiteralValue()))
+      : undefined;
+    if (!keys) return base;
+    return new Map([...base].filter(([k]) => (fn === 'PickType' ? keys.has(k) : !keys.has(k))));
+  };
+  for (const { id } of types.mapped) fieldsOfDecl(id);
 }
 
 function isFunctionInit(init: Node | undefined): boolean {
@@ -150,6 +212,7 @@ export function resolveTypes(types: TypeIndex): { decls: TypeDecl[]; uses: TypeU
     if (!base || !d || base === id || d.extends?.includes(base)) continue;
     (d.extends ??= []).push(base);
   }
+  resolveMapped(types);
   return { decls: [...types.decls.values()], uses };
 }
 

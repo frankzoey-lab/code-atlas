@@ -146,6 +146,8 @@ export interface TypeDecl {
   text?: string;
   /** 상속 · intersection 으로 가져온 타입 id (이 지도 안에 선언된 것만) */
   extends?: string[];
+  /** `PartialType(X)` · `OmitType(X, …)` 처럼 변환해 필드를 가져온 원본 (그 필드는 fields 에 이미 들어 있다) */
+  from?: string[];
   /** class 면 지도의 class 노드 id */
   node?: string;
 }
@@ -179,13 +181,15 @@ export interface TypeInfo {
 /**
  * 호출 쪽이 보내는(body · query) · 기대하는(response) 필드와 처리 함수의 DTO · 반환 타입 대조.
  * body · query: missing = DTO 필수 필드 중 안 보내는 것, extra = DTO 에 없는데 보내는 것.
- * response: missing = 호출 쪽 타입 필드 중 반환 타입에 없는 것.
+ * response: missing = 호출 쪽 타입 필드 중 반환 타입에 없는 것, array = 한쪽만 배열.
  */
 export interface Contract {
   /** endpoint 노드 id */
   endpoint: string;
   /** 호출한 함수 노드 id */
   call: string;
+  /** 호출한 줄 */
+  line: number;
   handler: string;
   part: 'body' | 'query' | 'response';
   /** 호출 쪽: 타입 id 또는 객체 리터럴 키 (open: spread 가 있어 키를 다 모름) */
@@ -194,6 +198,10 @@ export interface Contract {
   be: string;
   missing: string[];
   extra: string[];
+  /** body · query: 처리 함수는 필수인데 호출 쪽 타입은 선택(`?`)으로 둔 필드 */
+  maybe?: string[];
+  /** response: 한쪽만 배열 (`X[]` ↔ `X`) */
+  array?: { fe: boolean; be: boolean };
   /** 응답 타입을 결과 캐스트(`as T`)로 짐작했거나, spread 로 키를 다 모름 */
   guess?: boolean;
 }

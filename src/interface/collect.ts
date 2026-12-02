@@ -223,6 +223,10 @@ function httpCall(
     }
     // axios.post(url, body, config) · axios.get(url, config)
     const withBody = ['post', 'put', 'patch'].includes(verb);
+    // umi request.post(url, { data, params }) 처럼 두 번째 인자가 config 키뿐이면 config 다
+    if (withBody && !args[2] && isConfigOnly(args[1])) {
+      return { url: args[0], method: verb.toUpperCase(), prefix, guesses, body: prop(args[1], 'data'), config: args[1] };
+    }
     return { url: args[0], method: verb.toUpperCase(), prefix, guesses, body: withBody ? args[1] : undefined, config: objectOf(args[withBody ? 2 : 1]) };
   }
   if (!Node.isIdentifier(callee) || !args[0]) return undefined;
@@ -271,6 +275,14 @@ function instanceBase(receiver: Node, isBase: (text: string) => boolean, guesses
 function joinUrl(prefix: UrlPart[], url: UrlPart[]): UrlPart[] {
   if (!prefix.length || url.some((p) => p.kind === 'base')) return url;
   return [...prefix, { kind: 'lit', text: '/' }, ...url];
+}
+
+const CONFIG_KEYS = new Set(['data', 'params', 'headers', 'timeout', 'responseType', 'withCredentials', 'requestType', 'skipErrorHandler', 'getResponse']);
+
+function isConfigOnly(node: Node | undefined): node is ObjectLiteralExpression {
+  if (!node || !Node.isObjectLiteralExpression(node)) return false;
+  const names = node.getProperties().map((p) => (Node.isPropertyAssignment(p) || Node.isShorthandPropertyAssignment(p) ? p.getName() : undefined));
+  return names.some((n) => n === 'data' || n === 'params') && names.every((n) => n !== undefined && CONFIG_KEYS.has(n));
 }
 
 function callPayloads(call: CallExpression, http: { body?: Node; config?: ObjectLiteralExpression }, index: SymbolIndex): CallPayloads | undefined {

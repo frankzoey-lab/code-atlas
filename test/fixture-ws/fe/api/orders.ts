@@ -30,3 +30,45 @@ export async function getOrder(id: string) {
 export async function createOrderLoose(extra: object) {
   return axios.post(`${BASE}/orders`, { item: 'x', qty: 1, ...extra });
 }
+
+export async function updateOrder(id: string, qty: number) {
+  return axios.patch(`${BASE}/orders/${id}`, { qty });
+}
+
+interface OrderInput {
+  item: string;
+  qty?: number;
+}
+
+export async function createOrderTyped(input: OrderInput) {
+  return axios.post(`${BASE}/orders`, input);
+}
+
+export async function createOrderAny(input: object) {
+  return axios.post(`${BASE}/orders`, input as Record<string, unknown>);
+}
+
+export async function createOrderBuilt(item: string) {
+  const body = { item };
+  body['qty'] = 2;
+  return axios.post(`${BASE}/orders`, body);
+}
+
+export async function firstOrders() {
+  const res = await axios.get<OrderLite>(`${BASE}/orders`);
+  return res.data;
+}
+
+export async function getOrderPart(id: string) {
+  const res = await axios.get(`${BASE}/orders/${id}`);
+  return res.data.items as Order;
+}
+
+export async function getOrderShadow(id: string) {
+  const { data } = await axios.get(`${BASE}/orders/${id}`);
+  return [data].map((data) => data as Order);
+}
+
+export async function listOrdersUmi(page: number) {
+  return request.post(`${BASE}/orders`, { data: { item: 'x', qty: 1 }, params: { page } });
+}

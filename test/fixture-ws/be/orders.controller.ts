@@ -1,10 +1,17 @@
-import { Body, Controller, Get, IsOptional, Post, Query } from './decorators';
+import { Body, Controller, Get, IsOptional, OmitType, Patch, PartialType, PickType, Post, Query } from './decorators';
 
 export class CreateOrderDto {
   item!: string;
   qty!: number;
   note?: string;
 }
+
+export class UpdateOrderDto extends PartialType(OmitType(CreateOrderDto, ['note'])) {
+  @IsOptional()
+  memo?: string;
+}
+
+export class OrderKeyDto extends PickType(CreateOrderDto, ['item']) {}
 
 export class ListOrdersQuery {
   page!: number;
@@ -30,6 +37,11 @@ export class OrdersController {
   @Get()
   list(@Query() q: ListOrdersQuery): Promise<OrderDto[]> {
     return Promise.resolve(q.page ? [] : []);
+  }
+
+  @Patch(':id')
+  update(@Body() dto: UpdateOrderDto): OrderKeyDto {
+    return { item: dto.item ?? '' };
   }
 
   @Get(':id')

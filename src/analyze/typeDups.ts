@@ -28,6 +28,8 @@ export function findTypeDuplicates(decls: TypeDecl[], minSimilarity: number): Ty
   const ancestorsOf = new Map<string, Set<string>>();
   const collect = (d: TypeDecl, names: Set<string>, ancestors: Set<string>) => {
     for (const f of d.fields) names.add(f.name);
+    // 변환으로 가져온 원본은 관계만 (필드는 이미 들어 있다)
+    for (const b of d.from ?? []) ancestors.add(b);
     for (const b of d.extends ?? []) {
       if (ancestors.has(b)) continue;
       ancestors.add(b);

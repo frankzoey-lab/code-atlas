@@ -144,7 +144,7 @@ export function assembleWorkspace(ws: WorkspaceConfig, repos: ExtractedRepo[]): 
     if (graph.types) {
       types.decls.push(...graph.types.decls.map((d) => ({
         ...d, id: p(d.id), feature: featureName(d.feature),
-        ...(d.extends ? { extends: d.extends.map(p) } : {}), ...(d.node ? { node: p(d.node) } : {}),
+        ...(d.extends ? { extends: d.extends.map(p) } : {}), ...(d.from ? { from: d.from.map(p) } : {}), ...(d.node ? { node: p(d.node) } : {}),
       })));
       types.uses.push(...graph.types.uses.map((u) => ({ ...u, type: p(u.type), by: p(u.by) })));
     }
@@ -197,7 +197,7 @@ export function assembleWorkspace(ws: WorkspaceConfig, repos: ExtractedRepo[]): 
       if (route) {
         addEdge(endpoint.id, `${link.to}:${route.handler}`, 'handles');
         for (const c of compareContract(call, route, link.from, link.to!, endpoint.id, typeById)) {
-          const key = `${c.call}|${c.endpoint}|${c.part}`;
+          const key = `${c.call}|${c.line}|${c.endpoint}|${c.part}`;
           if (!contractKeys.has(key)) { contractKeys.add(key); contracts.push(c); }
         }
       }
@@ -325,18 +325,25 @@ export function compareContract(call: HttpCall, route: Route, from: string, to: 
     const d = byId.get(id);
     return d ? flatFields(d, byId) : undefined;
   };
-  const base = { endpoint, call: `${from}:${call.owner}`, handler: `${to}:${route.handler}` };
+  const base = { endpoint, call: `${from}:${call.owner}`, line: call.line, handler: `${to}:${route.handler}` };
   for (const part of ['body', 'query'] as const) {
     const fe = call.payloads?.[part];
     const beId = route.payloads?.[part] && `${to}:${route.payloads[part]}`;
     const be = beId && fieldsOf(beId);
     if (!fe || !beId || !be) continue;
     const feType = fe.type && `${from}:${fe.type}`;
-    const feNames = fe.keys ?? (feType ? [...(fieldsOf(feType)?.keys() ?? [])] : undefined);
+    const feFields = feType ? fieldsOf(feType) : undefined;
+    const feNames = fe.keys ?? (feFields ? [...feFields.keys()] : undefined);
     if (!feNames) continue;
-    const missing = fe.open ? [] : [...be.values()].filter((f) => !f.optional && !feNames.includes(f.name)).map((f) => f.name);
+    const required = [...be.values()].filter((f) => !f.optional);
+    const missing = fe.open ? [] : required.filter((f) => !feNames.includes(f.name)).map((f) => f.name);
     const extra = feNames.filter((n) => !be.has(n));
-    out.push({ ...base, part, fe: feType ? { type: feType } : { keys: fe.keys, ...(fe.open ? { open: true } : {}) }, be: beId, missing, extra, ...(fe.open ? { guess: true } : {}) });
+    // 호출 쪽 타입이 선택으로 둔 필수 필드: 안 보낼 수도 있다
+    const maybe = feFields ? required.filter((f) => feFields.get(f.name)?.optional).map((f) => f.name) : [];
+    out.push({
+      ...base, part, fe: feType ? { type: feType } : { keys: fe.keys, ...(fe.open ? { open: true } : {}) }, be: beId, missing, extra,
+      ...(maybe.length ? { maybe } : {}), ...(fe.open ? { guess: true } : {}),
+    });
   }
   const res = call.payloads?.response;
   const beRes = route.payloads?.response && `${to}:${route.payloads.response}`;
@@ -345,7 +352,12 @@ export function compareContract(call: HttpCall, route: Route, from: string, to: 
   const beFields = beRes && fieldsOf(beRes);
   if (feRes && beRes && feFields && beFields) {
     const missing = [...feFields.keys()].filter((n) => !beFields.has(n));
-    out.push({ ...base, part: 'response', fe: { type: feRes }, be: beRes, missing, extra: [], ...(res.guess ? { guess: true } : {}) });
+    const feArray = !!res.array;
+    const beArray = !!route.payloads?.responseArray;
+    out.push({
+      ...base, part: 'response', fe: { type: feRes }, be: beRes, missing, extra: [],
+      ...(feArray !== beArray ? { array: { fe: feArray, be: beArray } } : {}), ...(res.guess ? { guess: true } : {}),
+    });
   }
   return out;
 }

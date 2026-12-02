@@ -6,3 +6,7 @@ export const SubscribeMessage = (_e: string) => (_t: unknown, _k: string) => {};
 export const Body = (_f?: string) => (_t: unknown, _k: string, _i: number) => {};
 export const Query = (_f?: string) => (_t: unknown, _k: string, _i: number) => {};
 export const IsOptional = () => (_t: unknown, _k: string) => {};
+export const PartialType = <T>(c: T) => c;
+export const OmitType = <T>(c: T, _k: string[]) => c;
+export const PickType = <T>(c: T, _k: string[]) => c;
+export const Patch = (_p?: string) => (_t: unknown, _k: string) => {};
