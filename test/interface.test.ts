@@ -250,3 +250,41 @@ describe('matchRoute', () => {
     expect(r.reason?.code).toBe('note.ambiguous');
   });
 });
+
+describe('workspace 타입 대조', () => {
+  let g: AtlasGraph;
+  beforeAll(() => {
+    g = buildWorkspace(ws);
+  });
+  const of = (fn: string, part: string) =>
+    g.types!.contracts!.find((c) => c.call === `fe:s:api/orders.ts#${fn}` && c.part === part);
+  const order = (name: string) => `be:t:orders.controller.ts#${name}`;
+
+  it('body: 객체 리터럴 키를 @Body DTO 와 대조한다 (빠진 필수 필드 · DTO 에 없는 키)', () => {
+    expect(of('createOrder', 'body')).toMatchObject({
+      endpoint: `${HTTP}:POST /orders`, handler: 'be:s:orders.controller.ts#OrdersController.create',
+      fe: { keys: ['item', 'count'] }, be: order('CreateOrderDto'), missing: ['qty'], extra: ['count'],
+    });
+    expect(of('createOrder', 'body')?.guess).toBeUndefined();
+  });
+
+  it('spread 가 있으면 빠진 필드는 모른다 (짐작)', () => {
+    expect(of('createOrderLoose', 'body')).toMatchObject({ fe: { keys: ['item', 'qty'], open: true }, missing: [], extra: [], guess: true });
+  });
+
+  it('query: config 의 params 키를 @Query 타입과, 응답: 타입 인자를 반환 타입(Promise<X[]> 벗김)과', () => {
+    expect(of('listOrders', 'query')).toMatchObject({ fe: { keys: ['page'] }, be: order('ListOrdersQuery'), missing: [], extra: [] });
+    expect(of('listOrders', 'response')).toMatchObject({ fe: { type: 'fe:t:api/orders.ts#OrderLite' }, be: order('OrderDto'), missing: [] });
+    expect(of('listOrders', 'response')?.guess).toBeUndefined();
+  });
+
+  it('응답: 받은 변수의 `as T` 캐스트로 짐작하고, 반환 타입에 없는 필드를 남긴다', () => {
+    expect(of('getOrder', 'response')).toMatchObject({ fe: { type: 'fe:t:api/orders.ts#Order' }, be: order('OrderDto'), missing: ['price'], guess: true });
+    expect(of('createOrder', 'response')).toMatchObject({ missing: ['price'], guess: true });
+  });
+
+  it('@Body(\'id\') 처럼 필드 하나만 받는 매개변수 · 타입을 모르는 쪽은 대조하지 않는다', () => {
+    expect(of('getOrder', 'body')).toBeUndefined();
+    expect(g.types!.contracts!.every((c) => c.call.startsWith('fe:s:api/orders.ts#'))).toBe(true);
+  });
+});

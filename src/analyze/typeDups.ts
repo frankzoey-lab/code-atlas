@@ -1,6 +1,20 @@
-import { TypeDecl, TypeDupSet } from '../graph.js';
+import { TypeDecl, TypeDupSet, TypeField } from '../graph.js';
 
 const MIN_FIELDS = 3;
+
+/** 가져온 타입(extends · &)의 필드까지 펼친 필드 (이름 → 필드). 자기 필드가 이긴다 */
+export function flatFields(d: TypeDecl, byId: Map<string, TypeDecl>, seen = new Set<string>([d.id])): Map<string, TypeField> {
+  const out = new Map<string, TypeField>();
+  for (const b of d.extends ?? []) {
+    const base = byId.get(b);
+    if (!base || seen.has(b)) continue;
+    seen.add(b);
+    for (const [k, v] of flatFields(base, byId, seen)) out.set(k, v);
+  }
+  for (const f of d.fields) out.set(f.name, f);
+  return out;
+}
+
 const LIMIT = 300;
 
 /**

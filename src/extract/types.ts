@@ -81,7 +81,9 @@ export function addClassType(cls: ClassDeclaration, rel: string, feature: string
       const typeNode = p.getTypeNode();
       if (typeNode) types.refs.push({ by: id, role: 'field', node: typeNode });
       const type = typeNode?.getText() ?? p.getInitializer()?.getText();
-      return { name: p.getName(), ...(type ? { type: clip(type, FIELD_TYPE_MAX) } : {}), ...(p.hasQuestionToken() ? { optional: true } : {}) };
+      // `?` 말고도 class-validator 의 @IsOptional() · 기본값이 있으면 안 보내도 된다
+      const optional = p.hasQuestionToken() || !!p.getDecorator('IsOptional') || !!p.getInitializer();
+      return { name: p.getName(), ...(type ? { type: clip(type, FIELD_TYPE_MAX) } : {}), ...(optional ? { optional: true } : {}) };
     }),
   };
   types.decls.set(id, d);
@@ -151,7 +153,7 @@ export function resolveTypes(types: TypeIndex): { decls: TypeDecl[]; uses: TypeU
   return { decls: [...types.decls.values()], uses };
 }
 
-function declIdOf(name: Node, types: TypeIndex): string | undefined {
+export function declIdOf(name: Node, types: TypeIndex): string | undefined {
   let symbol = name.getSymbol();
   if (symbol?.isAlias()) symbol = symbol.getAliasedSymbol() ?? symbol;
   for (const decl of symbol?.getDeclarations() ?? []) {

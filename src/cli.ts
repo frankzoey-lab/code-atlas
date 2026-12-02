@@ -190,6 +190,10 @@ async function buildWorkspace(file: string, out: string): Promise<AtlasGraph> {
     }),
   );
   for (const n of unmatched) console.error(t('cli.unmatched', { name: n.name, note: (n.notes ?? []).map((m) => tm(m)).join(' · ') }));
+  const contracts = graph.types?.contracts ?? [];
+  if (contracts.length) {
+    console.error(t('cli.contracts', { checked: contracts.length, mismatched: contracts.filter((c) => c.missing.length || c.extra.length).length }));
+  }
   await reportAnalysis(graph, prints, repos.length ? repos.map((r) => r.config) : [loadConfig()], out);
   return graph;
 }
