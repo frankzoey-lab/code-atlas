@@ -7,7 +7,7 @@ TypeScript · JavaScript 저장소의 파일, 함수, 호출 관계를 HTML 지�
 - **포커스 보기**: 파일이나 함수 하나를 고르면 그것을 부르는 쪽(왼쪽)과 그것이 부르는 쪽(오른쪽)을 1 · 2단계까지 보여 줍니다. repo 를 건너 이어집니다(`useSendMessage → POST /messages → MessagesController.create`).
 - **전체 지도**: 폴더 · 파일 · 함수를 상자로 묶어 기능별 색으로 그립니다.
 - **인터페이스**: 프론트엔드의 `axios` · `fetch` 호출을 NestJS 라우트와, Socket.io 보내기를 받는 곳과 잇고, 짝이 없는 것을 따로 모읍니다.
-- **분석**: 구조가 같은(또는 기준 이상 비슷한) 함수를 나란히, 호출 순환(상호 재귀)과 import 순환을 기능별로 걸러 보여 줍니다. 원하면 Jev 로 확인합니다.
+- **분석**: 구조가 같은(또는 기준 이상 비슷한) 함수를 나란히, 호출 순환(상호 재귀)과 import 순환을 기능별로 걸러 보여 줍니다. 원하면 Jev 로 확인합니다. 고른 함수의 옆 패널에도 signature 와 그 함수가 든 중복 · 순환이 나옵니다.
 - **에디터로 열기**(VS Code, Cursor, WebStorm, IntelliJ, Zed), 주석 툴팁, 영어 · 한국어, 라이트 · 다크.
 
 모두 로컬에서 돌아가고 코드를 어디에도 올리지 않습니다(직접 켜는 [Jev](#선택-jev-로-기타-파일-분류) 만 예외).
@@ -148,7 +148,7 @@ npx -y github:frankzoey-lab/code-atlas atlas/atlas.workspace.json --classify
 "analysis": { "minTokens": 50, "minSimilarity": 0.85, "verifyLimit": 100 }
 ```
 
-`--verify-duplicates` 를 주면 상위 `verifyLimit` 개 후보가 정말 같은 일을 하는지 [TypeSafe Jev](https://docs.typesafe.ai/introduction) 에 물어 각 항목 옆에 보여 줍니다. 두 함수의 **본문**(각 앞 3,000자) · 이름 · 경로를 보내므로, 그 API 로 보내도 되는 코드에만 쓰세요. 응답은 `.atlas-cache/jev.json` 캐시를 같이 씁니다.
+`--verify-duplicates` 를 주면 상위 `verifyLimit` 개 후보가 정말 같은 동작을 하는지(이름 · 상수 · 표기 말고는 같은 입력에 같은 결과) [TypeSafe Jev](https://docs.typesafe.ai/introduction) 에 물어 각 항목 옆에 보여 줍니다. 신뢰도가 `classify.minConfidence`(기본 0.6)보다 낮은 답은 *애매* 로 보이고 같다고 세지 않습니다. 두 함수의 **본문**(각 앞 3,000자) · 이름 · 경로를 보내므로, 그 API 로 보내도 되는 코드에만 쓰세요. 응답은 `.atlas-cache/jev.json` 캐시를 같이 씁니다.
 
 ## 한계
 

@@ -59,10 +59,16 @@ export function collectSymbols(
     index.ownerOf.set(decl.compilerNode, id);
     return id;
   };
+  /** 본문이 있는 함수 · 메서드: 분석용 본문과 signature 를 함께 남긴다 */
+  const addFn = (id: string, body: Node) => {
+    index.bodies.set(id, body);
+    const signature = signatureOf(body);
+    if (signature) index.nodes.get(id)!.signature = signature;
+  };
 
   for (const fn of file.getFunctions()) {
     const name = fn.getName() ?? 'default';
-    index.bodies.set(add(fn, name, classify(name, fn, isJsxFile), fn.isExported()), fn);
+    addFn(add(fn, name, classify(name, fn, isJsxFile), fn.isExported()), fn);
   }
 
   for (const statement of file.getVariableStatements()) {
@@ -82,7 +88,7 @@ export function collectSymbols(
         continue;
       }
       const name = decl.getName();
-      index.bodies.set(add(decl, name, classify(name, body, isJsxFile), statement.isExported(), undefined, statement), body);
+      addFn(add(decl, name, classify(name, body, isJsxFile), statement.isExported(), undefined, statement), body);
     }
   }
 
@@ -90,11 +96,11 @@ export function collectSymbols(
     const name = cls.getName() ?? 'default';
     const classId = add(cls, name, 'class', cls.isExported());
     for (const method of cls.getMethods()) {
-      index.bodies.set(add(method, method.getName(), 'method', cls.isExported(), classId), method);
+      addFn(add(method, method.getName(), 'method', cls.isExported(), classId), method);
     }
     for (const prop of cls.getProperties()) {
       const body = functionLikeOf(prop.getInitializer());
-      if (body) index.bodies.set(add(prop, prop.getName(), 'method', cls.isExported(), classId), body);
+      if (body) addFn(add(prop, prop.getName(), 'method', cls.isExported(), classId), body);
     }
   }
 
@@ -106,7 +112,7 @@ export function collectSymbols(
     if (body) {
       // export default memo(function Button() {}) 처럼 이름이 있으면 그 이름, 없으면 파일 이름
       const name = (Node.isFunctionExpression(body) && body.getName()) || defaultName(rel);
-      index.bodies.set(add(assignment, name, classify(name, body, isJsxFile), true), body);
+      addFn(add(assignment, name, classify(name, body, isJsxFile), true), body);
       continue;
     }
     const target = innerIdentifier(expr);
@@ -301,6 +307,17 @@ export function resolvePending(index: SymbolIndex, maxPasses = 5): void {
 }
 
 const DOC_MAX = 400;
+const SIGNATURE_MAX = 160;
+
+/** `<T>(a: T, b?: number): Promise<User>` — 타입 매개변수 · 매개변수와 직접 적은 반환 타입만 (추론한 타입은 느리고 길어서 쓰지 않는다) */
+function signatureOf(fn: Node): string | undefined {
+  if (!Node.isFunctionLikeDeclaration(fn)) return undefined;
+  const types = fn.getTypeParameters().map((p) => p.getText()).join(', ');
+  const params = fn.getParameters().map((p) => p.getText()).join(', ');
+  const ret = fn.getReturnTypeNode()?.getText();
+  const text = `${types ? `<${types}>` : ''}(${params})${ret ? `: ${ret}` : ''}`.replace(/\s+/g, ' ');
+  return text.length > SIGNATURE_MAX ? `${text.slice(0, SIGNATURE_MAX)}…` : text;
+}
 
 const DIRECTIVE = /^\/\/\s*(eslint|@ts-|prettier-ignore|istanbul|tslint|#region|#endregion|biome-ignore)|^\/\/\//;
 /** 주석이 이런 말로 시작할 때만 라이선스로 본다 (본문에 copyright 가 나오는 정상 설명은 남긴다) */

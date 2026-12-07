@@ -7,7 +7,7 @@ Draw the files, functions and call relations of TypeScript / JavaScript repos as
 - **Focus view**: pick a file or function and see who calls it (left) and what it calls (right), one or two hops out, across repos (`useSendMessage → POST /messages → MessagesController.create`).
 - **Full map**: every folder, file and function in boxes, colored by feature.
 - **Interfaces**: frontend `axios` / `fetch` calls matched to NestJS routes, Socket.io emits matched to listeners, and a list of the ones that match nothing.
-- **Analysis**: functions with the same structure (or similar above a threshold) side by side, call cycles (mutual recursion) and import cycles, filterable by feature — optionally checked by Jev.
+- **Analysis**: functions with the same structure (or similar above a threshold) side by side, call cycles (mutual recursion) and import cycles, filterable by feature — optionally checked by Jev. The side panel of the selected function also shows its signature and the duplicates and cycles it belongs to.
 - **Open in your editor** (VS Code, Cursor, WebStorm, IntelliJ, Zed), doc-comment tooltips, English / Korean, light / dark.
 
 It runs locally. Your code is never uploaded anywhere (see [Jev](#optional-classify-unmatched-files-with-jev) for the one opt-in exception).
@@ -148,7 +148,7 @@ Every build adds an **Analysis** tab:
 "analysis": { "minTokens": 50, "minSimilarity": 0.85, "verifyLimit": 100 }
 ```
 
-`--verify-duplicates` asks [TypeSafe Jev](https://docs.typesafe.ai/introduction) whether the top `verifyLimit` candidates really do the same job and shows its answer next to each. It sends the two **function bodies** (first 3,000 characters each), names and paths, so only use it on code you may send to that API. Answers share the `.atlas-cache/jev.json` cache.
+`--verify-duplicates` asks [TypeSafe Jev](https://docs.typesafe.ai/introduction) whether the top `verifyLimit` candidates really behave the same (same results for the same inputs, apart from names, constants or formatting) and shows its answer next to each. Answers below `classify.minConfidence` (default 0.6) are shown as *unsure* and are not counted as the same. It sends the two **function bodies** (first 3,000 characters each), names and paths, so only use it on code you may send to that API. Answers share the `.atlas-cache/jev.json` cache.
 
 ## Limits
 
