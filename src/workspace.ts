@@ -5,7 +5,8 @@ import { loadConfig, ResolvedConfig } from './config.js';
 import { findTypeDuplicates } from './analyze/typeDups.js';
 import { finishAnalysis, FunctionPrint, prefixAnalysis, RepoAnalysis } from './analyze/index.js';
 import { extractRepo } from './extract/index.js';
-import { AtlasEdge, AtlasGraph, AtlasNode, Feature, OTHER_FEATURE, TypeInfo } from './graph.js';
+import { AtlasEdge, AtlasGraph, AtlasNode, Contract, Feature, OTHER_FEATURE, TypeDecl, TypeInfo } from './graph.js';
+import { flatFields } from './analyze/typeDups.js';
 import { HttpCall, RepoInterfaces, Route } from './interface/collect.js';
 import { PREFIX_MARK } from './interface/url.js';
 import { Msg, t } from './i18n.js';
@@ -143,7 +144,7 @@ export function assembleWorkspace(ws: WorkspaceConfig, repos: ExtractedRepo[]): 
     if (graph.types) {
       types.decls.push(...graph.types.decls.map((d) => ({
         ...d, id: p(d.id), feature: featureName(d.feature),
-        ...(d.extends ? { extends: d.extends.map(p) } : {}), ...(d.node ? { node: p(d.node) } : {}),
+        ...(d.extends ? { extends: d.extends.map(p) } : {}), ...(d.from ? { from: d.from.map(p) } : {}), ...(d.node ? { node: p(d.node) } : {}),
       })));
       types.uses.push(...graph.types.uses.map((u) => ({ ...u, type: p(u.type), by: p(u.by) })));
     }
@@ -171,6 +172,9 @@ export function assembleWorkspace(ws: WorkspaceConfig, repos: ExtractedRepo[]): 
     addNode({ id, kind, name, parent, path: name, feature: INTERFACE_FEATURE.name });
 
   // ---------- HTTP ----------
+  const typeById = new Map(types.decls.map((d) => [d.id, d]));
+  const contracts: Contract[] = [];
+  const contractKeys = new Set<string>();
   for (const link of ws.http ?? []) {
     const target = link.to ?? link.label ?? 'external';
     const group = ifaceNode(`i:http:${link.from}->${target}`, 'interface', `HTTP ${link.from} → ${target}`, ROOT).id;
@@ -190,7 +194,13 @@ export function assembleWorkspace(ws: WorkspaceConfig, repos: ExtractedRepo[]): 
       }
       // endpoint 는 맞춘 라우트 기준이라 추정은 호출 → endpoint 에 붙고, endpoint → 처리 함수는 라우트 선언으로 확정이다
       addEdge(`${link.from}:${call.owner}`, endpoint.id, 'request', [...(call.guesses ?? []), ...(match?.guesses ?? [])]);
-      if (route) addEdge(endpoint.id, `${link.to}:${route.handler}`, 'handles');
+      if (route) {
+        addEdge(endpoint.id, `${link.to}:${route.handler}`, 'handles');
+        for (const c of compareContract(call, route, link.from, link.to!, endpoint.id, typeById)) {
+          const key = `${c.call}|${c.line}|${c.endpoint}|${c.part}`;
+          if (!contractKeys.has(key)) { contractKeys.add(key); contracts.push(c); }
+        }
+      }
     }
   }
 
@@ -242,7 +252,7 @@ export function assembleWorkspace(ws: WorkspaceConfig, repos: ExtractedRepo[]): 
     },
     features,
     ...(groups.length ? { groups } : {}),
-    ...(types.decls.length ? { types } : {}),
+    ...(types.decls.length ? { types: contracts.length ? { ...types, contracts } : types } : {}),
     nodes,
     edges,
   };
@@ -306,4 +316,48 @@ export function matchRoute(call: HttpCall, routes: Route[]): { route?: Route; re
   if (!best.length) return {};
   const guesses = guessesOf.get(best[0])!;
   return guesses.length ? { route: best[0], guesses } : { route: best[0] };
+}
+
+/** 맞춘 호출 · 라우트의 body · query · 응답 필드를 대조한다. 양쪽 타입(호출 쪽은 키 목록도)을 알 때만 */
+export function compareContract(call: HttpCall, route: Route, from: string, to: string, endpoint: string, byId: Map<string, TypeDecl>): Contract[] {
+  const out: Contract[] = [];
+  const fieldsOf = (id: string) => {
+    const d = byId.get(id);
+    return d && !d.unresolved ? flatFields(d, byId) : undefined;
+  };
+  const base = { endpoint, call: `${from}:${call.owner}`, line: call.line, handler: `${to}:${route.handler}` };
+  for (const part of ['body', 'query'] as const) {
+    const fe = call.payloads?.[part];
+    const beId = route.payloads?.[part] && `${to}:${route.payloads[part]}`;
+    const be = beId && fieldsOf(beId);
+    if (!fe || !beId || !be) continue;
+    const feType = fe.type && `${from}:${fe.type}`;
+    const feFields = feType ? fieldsOf(feType) : undefined;
+    const feNames = fe.keys ?? (feFields ? [...feFields.keys()] : undefined);
+    if (!feNames) continue;
+    const required = [...be.values()].filter((f) => !f.optional);
+    const missing = fe.open ? [] : required.filter((f) => !feNames.includes(f.name)).map((f) => f.name);
+    const extra = feNames.filter((n) => !be.has(n));
+    // 호출 쪽 타입이 선택으로 둔 필수 필드: 안 보낼 수도 있다
+    const maybe = feFields ? required.filter((f) => feFields.get(f.name)?.optional).map((f) => f.name) : [];
+    out.push({
+      ...base, part, fe: feType ? { type: feType } : { keys: fe.keys, ...(fe.open ? { open: true } : {}) }, be: beId, missing, extra,
+      ...(maybe.length ? { maybe } : {}), ...(fe.open ? { guess: true } : {}),
+    });
+  }
+  const res = call.payloads?.response;
+  const beRes = route.payloads?.response && `${to}:${route.payloads.response}`;
+  const feRes = res && `${from}:${res.type}`;
+  const feFields = feRes && fieldsOf(feRes);
+  const beFields = beRes && fieldsOf(beRes);
+  if (feRes && beRes && feFields && beFields) {
+    const missing = [...feFields.keys()].filter((n) => !beFields.has(n));
+    const feArray = !!res.array;
+    const beArray = !!route.payloads?.responseArray;
+    out.push({
+      ...base, part: 'response', fe: { type: feRes }, be: beRes, missing, extra: [],
+      ...(feArray !== beArray ? { array: { fe: feArray, be: beArray } } : {}), ...(res.guess ? { guess: true } : {}),
+    });
+  }
+  return out;
 }

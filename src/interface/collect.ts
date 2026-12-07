@@ -3,6 +3,7 @@ import { ownerAt } from '../extract/calls.js';
 import { fileId, SymbolIndex } from '../extract/symbols.js';
 import { evalUrl, routeSegments, toPath, UrlPart, urlAlternatives } from './url.js';
 import { t } from '../i18n.js';
+import { CallPayloads, payloadOf, responseOf, RoutePayloads, routePayloadsOf } from './payload.js';
 
 export interface HttpCall {
   owner: string;
@@ -14,6 +15,8 @@ export interface HttpCall {
   line: number;
   /** URL 을 정적으로 하나로 정하지 못하고 고른 이유 (`guess.*` 코드). 없으면 확정 */
   guesses?: string[];
+  /** 보내는 body · query 와 기대하는 응답 */
+  payloads?: CallPayloads;
 }
 
 export interface Route {
@@ -21,6 +24,7 @@ export interface Route {
   method: string;
   segments: string[];
   path: string;
+  payloads?: RoutePayloads;
 }
 
 export interface SocketUse {
@@ -89,6 +93,7 @@ export function collectInterfaces(
         // 삼항식 갈래가 같은 경로로 모이면(쿼리스트링만 다름 등) 고른 것이 아니다. 풀리지 않아 빠진 갈래가 있으면 고른 것이다
         const distinct = new Set(resolved.map((r) => `${r.path.base} /${r.path.segments.join('/')}`));
         const picked = distinct.size > 1 || resolved.length < alternatives.length;
+        const payloads = callPayloads(call, http, index);
         for (const { path, guesses } of resolved) {
           if (picked) guesses.add('guess.ternary');
           out.calls.push({
@@ -100,6 +105,7 @@ export function collectInterfaces(
             path: `/${path.segments.join('/')}`,
             line: call.getStartLineNumber(),
             ...(guesses.size ? { guesses: [...guesses] } : {}),
+            ...(payloads ? { payloads } : {}),
           });
         }
         continue;
@@ -124,6 +130,7 @@ function collectClass(cls: ClassDeclaration, rel: string, index: SymbolIndex, ou
   for (const method of methodsWithInherited(cls)) {
     const handler = index.ownerOf.get(method.compilerNode);
     if (!handler) continue;
+    let payloads: RoutePayloads | undefined;
     for (const dec of method.getDecorators()) {
       const name = dec.getName();
       if (name === 'SubscribeMessage') {
@@ -147,7 +154,8 @@ function collectClass(cls: ClassDeclaration, rel: string, index: SymbolIndex, ou
             const path = `/${segments.join('/')}`;
             if (seen.has(path)) continue;
             seen.add(path);
-            out.routes.push({ handler, method: verb, segments, path });
+            payloads ??= routePayloadsOf(method, index.types);
+            out.routes.push({ handler, method: verb, segments, path, ...(Object.keys(payloads).length ? { payloads } : {}) });
           }
         }
       }
@@ -199,7 +207,7 @@ function decoratorPaths(arg: Node | undefined): string[] | undefined {
 function httpCall(
   call: CallExpression,
   isBase: (text: string) => boolean,
-): { url: Node; method: string; prefix: UrlPart[]; guesses?: Set<string> } | undefined {
+): { url: Node; method: string; prefix: UrlPart[]; guesses?: Set<string>; body?: Node; config?: ObjectLiteralExpression } | undefined {
   const callee = call.getExpression();
   const args = call.getArguments();
   if (Node.isPropertyAccessExpression(callee)) {
@@ -211,23 +219,28 @@ function httpCall(
     if (verb === 'request') {
       if (!Node.isObjectLiteralExpression(args[0])) return undefined;
       const url = prop(args[0], 'url');
-      return url ? { url, method: methodOf(args[0]) ?? 'GET', prefix, guesses } : undefined;
+      return url ? { url, method: methodOf(args[0]) ?? 'GET', prefix, guesses, body: prop(args[0], 'data'), config: args[0] } : undefined;
     }
-    return { url: args[0], method: verb.toUpperCase(), prefix, guesses };
+    // axios.post(url, body, config) · axios.get(url, config)
+    const withBody = ['post', 'put', 'patch'].includes(verb);
+    return { url: args[0], method: verb.toUpperCase(), prefix, guesses, body: withBody ? args[1] : undefined, config: objectOf(args[withBody ? 2 : 1]) };
   }
   if (!Node.isIdentifier(callee) || !args[0]) return undefined;
   const name = callee.getText();
   if (name === 'axios') {
     if (Node.isObjectLiteralExpression(args[0])) {
       const url = prop(args[0], 'url');
-      return url ? { url, method: methodOf(args[0]) ?? 'GET', prefix: [] } : undefined;
+      return url ? { url, method: methodOf(args[0]) ?? 'GET', prefix: [], body: prop(args[0], 'data'), config: args[0] } : undefined;
     }
     const config = objectOf(args[1]);
-    return { url: args[0], method: (config && methodOf(config)) ?? 'GET', prefix: [] };
+    return { url: args[0], method: (config && methodOf(config)) ?? 'GET', prefix: [], body: config && prop(config, 'data'), config };
   }
   if (name === 'fetch') {
     const init = objectOf(args[1]);
-    return { url: args[0], method: (init && methodOf(init)) ?? 'GET', prefix: [] };
+    // fetch(url, { body: JSON.stringify(x) })
+    const raw = init && prop(init, 'body');
+    const body = raw && Node.isCallExpression(raw) && raw.getExpression().getText() === 'JSON.stringify' ? raw.getArguments()[0] : undefined;
+    return { url: args[0], method: (init && methodOf(init)) ?? 'GET', prefix: [], body };
   }
   return undefined;
 }
@@ -258,6 +271,17 @@ function instanceBase(receiver: Node, isBase: (text: string) => boolean, guesses
 function joinUrl(prefix: UrlPart[], url: UrlPart[]): UrlPart[] {
   if (!prefix.length || url.some((p) => p.kind === 'base')) return url;
   return [...prefix, { kind: 'lit', text: '/' }, ...url];
+}
+
+function callPayloads(call: CallExpression, http: { body?: Node; config?: ObjectLiteralExpression }, index: SymbolIndex): CallPayloads | undefined {
+  const out: CallPayloads = {};
+  const body = payloadOf(http.body, index.types);
+  if (body) out.body = body;
+  const query = payloadOf(http.config && prop(http.config, 'params'), index.types);
+  if (query) out.query = query;
+  const response = responseOf(call, index.types);
+  if (response) out.response = response;
+  return Object.keys(out).length ? out : undefined;
 }
 
 // ---------- Socket.io ----------
