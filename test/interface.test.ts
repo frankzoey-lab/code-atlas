@@ -142,6 +142,66 @@ describe('workspace axios 인스턴스 · 선택 경로 · 서버 io', () => {
   });
 });
 
+describe('workspace 추정 간선', () => {
+  let g: AtlasGraph;
+  const guesses = (source: string, target: string) => edge(g, source, target)?.guesses;
+  beforeAll(() => {
+    g = buildWorkspace(ws);
+  });
+
+  it('삼항식 갈래 · || 왼쪽으로 고른 URL 은 추정이다', () => {
+    expect(guesses('fe:s:api/more.ts#ternary', `${HTTP}:GET /items/list`)).toEqual(['guess.ternary']);
+    expect(guesses('fe:s:api/more.ts#ternary', `${HTTP}:GET /inherited/base`)).toEqual(['guess.ternary']);
+    expect(guesses('fe:s:api/more.ts#withFallback', `${HTTP}:GET /items/list`)).toEqual(['guess.fallback']);
+  });
+
+  it('같은 간선에 확정 호출이 하나라도 있으면 확정이다', () => {
+    expect(edge(g, 'fe:s:api/more.ts#mixed', `${HTTP}:GET /items/list`)).toBeTruthy();
+    expect(guesses('fe:s:api/more.ts#mixed', `${HTTP}:GET /items/list`)).toBeUndefined();
+    expect(guesses('fe:s:api/more.ts#mixed', `${HTTP}:GET /items`)).toEqual(['guess.ternary']);
+  });
+
+  it('process.env.X || 기본값 · `${id ?? ""}` 은 추정이 아니다', () => {
+    expect(edge(g, 'fe:s:api/more.ts#envDefault', `${HTTP}:GET /items/list`)).toBeTruthy();
+    expect(guesses('fe:s:api/more.ts#envDefault', `${HTTP}:GET /items/list`)).toBeUndefined();
+    expect(edge(g, 'fe:s:api/more.ts#maybeClip', `${HTTP}:GET /clip/:param`)).toBeTruthy();
+    expect(guesses('fe:s:api/more.ts#maybeClip', `${HTTP}:GET /clip/:param`)).toBeUndefined();
+  });
+
+  it('삼항식 갈래가 같은 경로로 모이면 추정이 아니고, 풀리지 않아 빠진 갈래가 있으면 추정이다', () => {
+    expect(edge(g, 'fe:s:api/more.ts#sameTernary', `${HTTP}:GET /items/list`)).toBeTruthy();
+    expect(guesses('fe:s:api/more.ts#sameTernary', `${HTTP}:GET /items/list`)).toBeUndefined();
+    expect(guesses('fe:s:api/more.ts#halfTernary', `${HTTP}:GET /items/list`)).toEqual(['guess.ternary']);
+  });
+
+  it('라우트 매칭 추정은 호출 → endpoint 에 붙고, endpoint → 처리 함수는 확정이다', () => {
+    expect(guesses('fe:s:api/more.ts#withQuery', `${HTTP}:GET /items`)).toEqual(['guess.prefix']);
+    expect(guesses('fe:s:api/more.ts#postToChat', `${HTTP}:POST /chat/messages`)).toEqual(['guess.paramToRoute']);
+    expect(edge(g, `${HTTP}:POST /chat/messages`, 'be:s:chat/chat.controller.ts#ChatController.create', 'handles')).toBeTruthy();
+    expect(guesses(`${HTTP}:POST /chat/messages`, 'be:s:chat/chat.controller.ts#ChatController.create')).toBeUndefined();
+    // 갈래 중 하나만 있는 endpoint 도 처리 함수 쪽은 확정
+    expect(g.edges.filter((e) => e.kind === 'handles' && e.guesses)).toEqual([]);
+  });
+
+  it('getter 는 return 이 여럿일 때만 추정이고, 안쪽 함수의 return 은 세지 않는다', () => {
+    expect(guesses('fe:s:api/more.ts#viaBranchyGetter', `${HTTP}:GET /items/list`)).toEqual(['guess.getter']);
+    expect(edge(g, 'fe:s:api/more.ts#viaNestedGetter', `${HTTP}:GET /items/list`)).toBeTruthy();
+    expect(guesses('fe:s:api/more.ts#viaNestedGetter', `${HTTP}:GET /items/list`)).toBeUndefined();
+  });
+
+  it('선언을 따라간 socket 래퍼는 확정, 이름만 보고 고른 래퍼와 그것을 감싼 래퍼는 추정이다', () => {
+    expect(guesses('fe:s:ui/socket.ts#joinRoom', `${SOCK}:join-room`)).toBeUndefined();
+    expect(guesses(`${SOCK}:pong-me`, 'fe:s:api/users.ts#onPong')).toEqual(['guess.socketWrapper']);
+    expect(guesses(`${SOCK}:ping-me`, 'fe:s:api/users.ts#onPing')).toEqual(['guess.socketWrapper']);
+  });
+
+  it('래퍼 선언 파일보다 먼저 읽은 파일의 래퍼의 래퍼도 선언을 따라가 확정한다', () => {
+    // api/more.ts 가 ui/socket.ts 보다 먼저 읽혀 relay 가 처음엔 이름(sendEvent)으로만 잡힌다
+    expect(edge(g, 'fe:s:api/more.ts#relayJoin', `${SOCK}:join-room`, 'emit')).toBeTruthy();
+    expect(guesses('fe:s:api/more.ts#relayJoin', `${SOCK}:join-room`)).toBeUndefined();
+  });
+});
+
 describe('workspace 설정 검증', () => {
   it('repo 이름 중복과 socket 링크 오타를 거절한다', () => {
     expect(() => buildWorkspace({ repos: [{ name: 'a', path: '.' }, { name: 'a', path: '.' }] })).toThrow(/Duplicate repo name|겹칩니다/);
@@ -175,6 +235,13 @@ describe('matchRoute', () => {
   it('리터럴 접두 세그먼트(items*)는 그 접두로 시작하는 라우트와 맞는다', () => {
     const routes = [route('GET', '/items'), route('GET', '/other')];
     expect(matchRoute(call('GET', ['items*']), routes).route?.path).toBe('/items');
+  });
+
+  it('접두 세그먼트 · 호출 param ↔ 라우트 리터럴로 맞춘 것은 추정 이유를 남긴다', () => {
+    expect(matchRoute(call('GET', ['items*']), [route('GET', '/items')]).guesses).toEqual(['guess.prefix']);
+    expect(matchRoute(call('GET', ['clip', ':param']), [route('GET', '/clip/top2')]).guesses).toEqual(['guess.paramToRoute']);
+    expect(matchRoute(call('GET', ['clip', 'top2']), [route('GET', '/clip/top2')]).guesses).toBeUndefined();
+    expect(matchRoute(call('GET', ['clip', ':param']), [route('GET', '/clip/:uuid')]).guesses).toBeUndefined();
   });
 
   it('최고점이 같은 라우트가 여럿이면 모호하다고 본다', () => {

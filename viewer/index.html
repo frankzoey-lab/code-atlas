@@ -148,6 +148,8 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
 .detail .note { color: var(--danger); margin: 6px 0 0; font-size: 12.5px; }
 .keys i.iface { border-top: 3px solid var(--iface); }
 .keys i.sock { border-top: 2px dotted var(--iface); }
+.keys i.guess { border-top: 3px dashed var(--iface); }
+.detail .guess { margin-left: 6px; padding: 0 6px; border: 1px dashed var(--iface); border-radius: 999px; color: var(--iface); font-size: 11px; white-space: nowrap; }
 .canvas-note { position: absolute; inset: 0; margin: auto; height: fit-content; max-width: 28ch; text-align: center; color: var(--muted); z-index: 1; pointer-events: none; }
 .legend-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .legend-actions .btn { padding: 3px 8px; font-size: 12px; }
@@ -247,6 +249,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
         <span><i class="import"></i><span data-i18n="edge.import">Import only</span></span>
         <span><i class="iface"></i><span data-i18n="edge.http">HTTP request · handler</span></span>
         <span><i class="sock"></i><span data-i18n="edge.socket">Socket emit · listen</span></span>
+        <span><i class="guess"></i><span data-i18n="edge.guess">Guessed link</span></span>
       </div>
     </div>
     <button class="btn" id="relayout" data-i18n="map.relayout">Re-layout</button>
@@ -321,7 +324,10 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       'map.aria': 'Code relation graph', 'map.empty': 'Turn on features on the left, or search for a file or function.',
       'map.big': 'Drawing {n} nodes. If it is slow, turn off features or go back to the file level.',
       'map.clickHint': 'Click a node to see what it calls and what calls it.',
-      'edge.call': 'Call', 'edge.render': 'JSX render', 'edge.import': 'Import only', 'edge.http': 'HTTP request · handler', 'edge.socket': 'Socket emit · listen',
+      'edge.call': 'Call', 'edge.render': 'JSX render', 'edge.import': 'Import only', 'edge.http': 'HTTP request · handler', 'edge.socket': 'Socket emit · listen', 'edge.guess': 'Guessed link (not settled statically)',
+      guessBadge: 'guessed', 'guess.ternary': 'One branch of a ternary URL', 'guess.fallback': 'Took the left side of || / ??',
+      'guess.getter': 'Took the last return of a getter with several returns', 'guess.prefix': 'Matched a route by the literal prefix of a segment',
+      'guess.paramToRoute': 'A variable segment matched a literal route segment', 'guess.socketWrapper': 'Socket wrapper recognized by its name only',
       all: 'All on', none: 'All off', expand: 'Expand', collapse: 'Collapse', unmatchedTitle: 'Unmatched interfaces ({n})', none2: 'None',
       calls: 'Calls', calledBy: 'Called by', handledBy: 'Handled by', calledFrom: 'Called from', listeners: 'Listeners', emitters: 'Emitters',
       outOfScope: 'Out of scope', jev: 'Jev · confidence {c}', jevTitle: 'Feature picked by TypeSafe Jev, not by a path rule',
@@ -350,7 +356,10 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       'map.aria': '코드 관계 그래프', 'map.empty': '왼쪽에서 볼 기능을 켜거나, 파일 · 함수 이름을 검색하세요.',
       'map.big': '노드 {n}개를 그립니다. 느리면 기능을 끄거나 파일 단계로 돌아가세요.',
       'map.clickHint': '노드를 클릭하면 호출하는 쪽과 호출받는 쪽이 여기에 나옵니다.',
-      'edge.call': '호출', 'edge.render': 'JSX 렌더', 'edge.import': 'import만 함', 'edge.http': 'HTTP 요청 · 처리', 'edge.socket': '소켓 보내기 · 받기',
+      'edge.call': '호출', 'edge.render': 'JSX 렌더', 'edge.import': 'import만 함', 'edge.http': 'HTTP 요청 · 처리', 'edge.socket': '소켓 보내기 · 받기', 'edge.guess': '추정한 연결 (정적으로 하나로 못 정함)',
+      guessBadge: '추정', 'guess.ternary': '삼항식 URL 의 한 갈래', 'guess.fallback': '|| · ?? 의 왼쪽을 고름',
+      'guess.getter': 'return 이 여러 개인 getter 의 마지막 return 을 고름', 'guess.prefix': '세그먼트의 리터럴 접두로 라우트를 맞춤',
+      'guess.paramToRoute': '변수 세그먼트를 라우트의 리터럴 세그먼트에 맞춤', 'guess.socketWrapper': '이름만 보고 소켓 래퍼로 봄',
       all: '모두 켜기', none: '모두 끄기', expand: '모두 펼치기', collapse: '모두 접기', unmatchedTitle: '짝 없는 인터페이스 ({n})', none2: '없음',
       calls: '부르는 것', calledBy: '불리는 곳', handledBy: '처리하는 곳', calledFrom: '호출하는 곳', listeners: '받는 곳', emitters: '보내는 곳',
       outOfScope: '범위 밖', jev: 'Jev 분류 · 신뢰도 {c}', jevTitle: '경로 규칙이 아니라 TypeSafe Jev 가 고른 기능',
@@ -587,6 +596,18 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     return out;
   }
 
+  // ---------- 추정 간선 ----------
+  /** 인터페이스 간선의 추정 이유 (`guess.*`). null 이면 확정, 호출 · import 간선은 판단에 넣지 않으므로 undefined */
+  const guessesOf = (e) => (!IFACE_EDGES.has(e.kind) ? undefined : e.guesses?.length ? [...e.guesses] : null);
+  /** 간선을 합칠 때: 인터페이스 간선 중 하나라도 확정이면 확정, 추정끼리면 이유를 모은다 */
+  const mergeGuesses = (cur, e) => {
+    const g = guessesOf(e);
+    if (g === undefined) return;
+    cur.guesses = cur.guesses === undefined ? g : cur.guesses && g ? [...new Set([...cur.guesses, ...g])] : null;
+  };
+  const guessBadge = (guesses) =>
+    (guesses ? `<span class="guess" title="${esc(guesses.map((c) => T(c)).join(' · '))}">${esc(T('guessBadge'))}</span>` : '');
+
   function buildEdges(vis) {
     const merged = new Map();
     for (const e of G.edges) {
@@ -601,8 +622,11 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       if (ancestors(t).includes(s) || ancestors(s).includes(t)) continue;
       const key = `${s}|${t}`;
       const m = merged.get(key);
-      if (m) { m.count += e.count; if (IFACE_EDGES.has(e.kind) || (!IFACE_EDGES.has(m.kind) && (e.kind === 'render' || (e.kind === 'call' && m.kind === 'import')))) m.kind = e.kind; }
-      else merged.set(key, { s, t, kind: e.kind, count: e.count });
+      if (m) {
+        m.count += e.count;
+        mergeGuesses(m, e);
+        if (IFACE_EDGES.has(e.kind) || (!IFACE_EDGES.has(m.kind) && (e.kind === 'render' || (e.kind === 'call' && m.kind === 'import')))) m.kind = e.kind;
+      } else merged.set(key, { s, t, kind: e.kind, count: e.count, guesses: guessesOf(e) });
     }
     const out = [];
     for (const m of merged.values()) {
@@ -611,8 +635,8 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       const bi = merged.has(`${m.t}|${m.s}`);
       out.push({
         group: 'edges',
-        data: { id: `${m.s}->${m.t}`, source: m.s, target: m.t, count: m.count, w: 1 + Math.log2(m.count), w2: 3 + Math.log2(m.count) },
-        classes: [m.kind, cross ? 'cross' : '', bi ? 'bi' : ''].join(' '),
+        data: { id: `${m.s}->${m.t}`, source: m.s, target: m.t, count: m.count, w: 1 + Math.log2(m.count), w2: 3 + Math.log2(m.count), guesses: m.guesses },
+        classes: [m.kind, cross ? 'cross' : '', bi ? 'bi' : '', m.guesses ? 'guess' : ''].join(' '),
       });
     }
     return out;
@@ -660,6 +684,9 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     { selector: 'edge.import', style: { 'line-style': 'dashed' } },
     { selector: 'edge.request, edge.handles', style: { width: 'data(w2)', 'line-color': css('--iface'), 'target-arrow-color': css('--iface') } },
     { selector: 'edge.emit, edge.listen', style: { 'line-style': 'dotted', width: 2, 'line-color': css('--iface'), 'target-arrow-color': css('--iface') } },
+    // 추정: HTTP 는 점선, 소켓은 원래 점선을 두고 흐리게만 (서로 구분되게)
+    { selector: 'edge.guess', style: { opacity: 0.6 } },
+    { selector: 'edge.request.guess, edge.handles.guess', style: { 'line-style': 'dashed', 'line-dash-pattern': [12, 5] } },
     { selector: 'edge.cross.xon', style: { 'line-color': css('--accent'), 'target-arrow-color': css('--accent'), opacity: 1 } },
     { selector: '.faded', style: { opacity: 0.1 } },
     { selector: 'node:selected', style: { 'border-width': 3, 'border-color': css('--accent') } },
@@ -820,7 +847,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     if (!edges.length) return `<p class="empty">${T('none2')}</p>`;
     return '<ul>' + edges.sort((a, b) => b.data('count') - a.data('count')).map((e) => {
       const other = e[end]();
-      return `<li><button data-go="${esc(other.id())}"><span class="dot" style="background:${safeColor(other.data('color'))}"></span><span>${esc(other.data('label'))}</span><span class="c">×${e.data('count')}</span></button></li>`;
+      return `<li><button data-go="${esc(other.id())}"><span class="dot" style="background:${safeColor(other.data('color'))}"></span><span>${esc(other.data('label'))}${guessBadge(e.data('guesses'))}</span><span class="c">×${e.data('count')}</span></button></li>`;
     }).join('') + '</ul>';
   }
 
@@ -1169,8 +1196,11 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     const put = (m, a, b, e) => {
       if (!m.has(a)) m.set(a, new Map());
       const cur = m.get(a).get(b);
-      if (cur) { cur.count += e.count; if (IFACE_EDGES.has(e.kind) || cur.kind === 'import') cur.kind = e.kind; }
-      else m.get(a).set(b, { count: e.count, kind: e.kind });
+      if (cur) {
+        cur.count += e.count;
+        mergeGuesses(cur, e);
+        if (IFACE_EDGES.has(e.kind) || cur.kind === 'import') cur.kind = e.kind;
+      } else m.get(a).set(b, { count: e.count, kind: e.kind, guesses: guessesOf(e) });
     };
     for (const e of G.edges) {
       if (e.kind === 'import' && !FX.imports) continue;
@@ -1236,7 +1266,10 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     { selector: 'edge.import', style: { 'line-style': 'dashed' } },
     { selector: 'edge.request, edge.handles, edge.emit, edge.listen', style: { 'line-color': css('--iface'), 'target-arrow-color': css('--iface') } },
     { selector: 'edge.emit, edge.listen', style: { 'line-style': 'dotted' } },
-    { selector: 'edge.hover', style: { 'line-color': css('--accent'), 'target-arrow-color': css('--accent'), width: 3, 'z-index': 9 } },
+    // 추정: HTTP 는 점선, 소켓은 원래 점선을 두고 흐리게만 (서로 구분되게)
+    { selector: 'edge.guess', style: { opacity: 0.6 } },
+    { selector: 'edge.request.guess, edge.handles.guess', style: { 'line-style': 'dashed', 'line-dash-pattern': [12, 5] } },
+    { selector: 'edge.hover', style: { 'line-color': css('--accent'), 'target-arrow-color': css('--accent'), width: 3, 'z-index': 9, opacity: 1 } },
   ];
 
   const fcy = cytoscape({
@@ -1349,7 +1382,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       const key = `${s}->${t}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      els.push({ group: 'edges', data: { id: key, source: s, target: t, w: Math.min(1.5 + Math.log2(info.count), 5) }, classes: info.kind });
+      els.push({ group: 'edges', data: { id: key, source: s, target: t, w: Math.min(1.5 + Math.log2(info.count), 5) }, classes: info.guesses ? `${info.kind} guess` : info.kind });
     }
     fcy.add(els);
     far = false;
@@ -1375,14 +1408,14 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       for (const [to, info] of map.get(id) || []) {
         if (!nodes.has(to) || ids.includes(to)) continue;
         const cur = merged.get(to);
-        if (cur) cur.count += info.count; else merged.set(to, { ...info });
+        if (cur) { cur.count += info.count; mergeGuesses(cur, info); } else merged.set(to, { ...info });
       }
     }
     const items = [...merged].sort((a, b) => b[1].count - a[1].count);
     const body = items.length
       ? '<ul>' + items.map(([to, info]) => {
         const n = nodes.get(to);
-        return `<li><button data-fx="${esc(to)}"><span class="dot" style="background:${safeColor(fxColor(n))}"></span><span>${esc(fxLabel(n).replace('\n', ' · '))}</span><span class="c">×${info.count}</span></button></li>`;
+        return `<li><button data-fx="${esc(to)}"><span class="dot" style="background:${safeColor(fxColor(n))}"></span><span>${esc(fxLabel(n).replace('\n', ' · '))}${guessBadge(info.guesses)}</span><span class="c">×${info.count}</span></button></li>`;
       }).join('') + '</ul>'
       : `<p class="empty">${T('none2')}</p>`;
     return `<div><div class="label">${title} (${items.length})</div>${body}</div>`;

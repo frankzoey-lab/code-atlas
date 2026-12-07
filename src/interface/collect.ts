@@ -12,6 +12,8 @@ export interface HttpCall {
   segments: string[];
   path: string;
   line: number;
+  /** URL 을 정적으로 하나로 정하지 못하고 고른 이유 (`guess.*` 코드). 없으면 확정 */
+  guesses?: string[];
 }
 
 export interface Route {
@@ -25,6 +27,8 @@ export interface SocketUse {
   owner: string;
   event: string;
   dir: 'emit' | 'listen';
+  /** 래퍼 함수 탐지로 찾은 것이면 `guess.socketWrapper` */
+  guesses?: string[];
 }
 
 export interface RepoInterfaces {
@@ -54,7 +58,8 @@ const SOCKET_RESERVED = new Set([
 /** 이름만으로 알아보는 socket 래퍼 (그 밖의 래퍼는 아래 자동 탐지) */
 const KNOWN_WRAPPERS: Record<string, 'emit' | 'listen'> = { sendEvent: 'emit', sendVolatileEvent: 'emit', receiveEvent: 'listen' };
 
-type Wrapper = { index: number; dir: 'emit' | 'listen' };
+/** byName: 선언을 따라가지 않고 이름(KNOWN_WRAPPERS)만 보고 래퍼로 본 것 */
+type Wrapper = { index: number; dir: 'emit' | 'listen'; byName?: boolean };
 
 /**
  * 한 repo 에서 HTTP 호출 지점 · 서버 라우트 · socket.io 이벤트 사용을 모은다.
@@ -75,9 +80,17 @@ export function collectInterfaces(
     for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
       const http = httpCall(call, base);
       if (http) {
-        for (const urlNode of urlAlternatives(http.url)) {
-          const path = toPath(joinUrl(http.prefix, evalUrl(urlNode, base)));
-          if (!path?.base) continue;
+        const alternatives = urlAlternatives(http.url);
+        const resolved = alternatives.flatMap((urlNode) => {
+          const guesses = new Set(http.guesses);
+          const path = toPath(joinUrl(http.prefix, evalUrl(urlNode, base, guesses)));
+          return path?.base ? [{ path: { ...path, base: path.base }, guesses }] : [];
+        });
+        // 삼항식 갈래가 같은 경로로 모이면(쿼리스트링만 다름 등) 고른 것이 아니다. 풀리지 않아 빠진 갈래가 있으면 고른 것이다
+        const distinct = new Set(resolved.map((r) => `${r.path.base} /${r.path.segments.join('/')}`));
+        const picked = distinct.size > 1 || resolved.length < alternatives.length;
+        for (const { path, guesses } of resolved) {
+          if (picked) guesses.add('guess.ternary');
           out.calls.push({
             owner: owner(call),
             rel,
@@ -86,12 +99,13 @@ export function collectInterfaces(
             segments: path.segments,
             path: `/${path.segments.join('/')}`,
             line: call.getStartLineNumber(),
+            ...(guesses.size ? { guesses: [...guesses] } : {}),
           });
         }
         continue;
       }
       const socket = socketUse(call, wrappers);
-      if (socket) out.sockets.push({ owner: owner(call), event: socket.event, dir: socket.dir });
+      if (socket) out.sockets.push({ owner: owner(call), ...socket });
     }
 
     for (const cls of sf.getClasses()) collectClass(cls, rel, index, out);
@@ -185,20 +199,21 @@ function decoratorPaths(arg: Node | undefined): string[] | undefined {
 function httpCall(
   call: CallExpression,
   isBase: (text: string) => boolean,
-): { url: Node; method: string; prefix: UrlPart[] } | undefined {
+): { url: Node; method: string; prefix: UrlPart[]; guesses?: Set<string> } | undefined {
   const callee = call.getExpression();
   const args = call.getArguments();
   if (Node.isPropertyAccessExpression(callee)) {
     const verb = callee.getName();
     const receiver = callee.getExpression();
     if (!VERBS.has(verb) || !args[0] || !HTTP_RECEIVER.test(receiver.getText())) return undefined;
-    const prefix = instanceBase(receiver, isBase);
+    const guesses = new Set<string>();
+    const prefix = instanceBase(receiver, isBase, guesses);
     if (verb === 'request') {
       if (!Node.isObjectLiteralExpression(args[0])) return undefined;
       const url = prop(args[0], 'url');
-      return url ? { url, method: methodOf(args[0]) ?? 'GET', prefix } : undefined;
+      return url ? { url, method: methodOf(args[0]) ?? 'GET', prefix, guesses } : undefined;
     }
-    return { url: args[0], method: verb.toUpperCase(), prefix };
+    return { url: args[0], method: verb.toUpperCase(), prefix, guesses };
   }
   if (!Node.isIdentifier(callee) || !args[0]) return undefined;
   const name = callee.getText();
@@ -221,7 +236,7 @@ function httpCall(
  * `axios.create({ baseURL })` 로 만든 인스턴스면 그 baseURL. 다른 파일에서 import 한 인스턴스와
  * `export default axios.create(…)` 도 따라간다
  */
-function instanceBase(receiver: Node, isBase: (text: string) => boolean): UrlPart[] {
+function instanceBase(receiver: Node, isBase: (text: string) => boolean, guesses: Set<string>): UrlPart[] {
   let symbol = receiver.getSymbol();
   if (symbol?.isAlias()) symbol = symbol.getAliasedSymbol() ?? symbol;
   for (const decl of symbol?.getDeclarations() ?? []) {
@@ -234,7 +249,7 @@ function instanceBase(receiver: Node, isBase: (text: string) => boolean): UrlPar
     if (!init || !Node.isCallExpression(init) || !/\.create$/.test(init.getExpression().getText())) continue;
     const config = objectOf(init.getArguments()[0]);
     const baseURL = config && prop(config, 'baseURL');
-    return baseURL ? evalUrl(baseURL, isBase) : [];
+    return baseURL ? evalUrl(baseURL, isBase, guesses) : [];
   }
   return [];
 }
@@ -265,7 +280,12 @@ function findSocketWrappers(files: { sf: SourceFile }[]): Map<ts.Node, Wrapper> 
         const key = wrapperKey(fn);
         if (!key || !('getParameters' in fn)) continue;
         const index = (fn as unknown as { getParameters(): Node[] }).getParameters().indexOf(param);
-        if (index >= 0 && !wrappers.has(key.compilerNode)) wrappers.set(key.compilerNode, { index, dir: dir.dir });
+        // 이름만 보고 잡은 래퍼를 감싼 래퍼도 이름에 기댄 것이다. 파일 순서 때문에 먼저 이름으로 잡혔어도
+        // 다음 차례에 선언을 따라가 확인되면 그것으로 바꾼다 (인자 위치도 선언 기준으로)
+        const prev = wrappers.get(key.compilerNode);
+        if (index >= 0 && (!prev || (prev.byName && !dir.byName))) {
+          wrappers.set(key.compilerNode, { index, dir: dir.dir, ...(dir.byName ? { byName: true } : {}) });
+        }
       }
     }
   }
@@ -286,14 +306,13 @@ function wrapperKey(fn: Node): Node | undefined {
 function socketDirection(call: CallExpression, wrappers: Map<ts.Node, Wrapper>): Wrapper | undefined {
   const callee = call.getExpression();
   const name = Node.isPropertyAccessExpression(callee) ? callee.getName() : Node.isIdentifier(callee) ? callee.getText() : '';
-  if (KNOWN_WRAPPERS[name]) return { index: 0, dir: KNOWN_WRAPPERS[name] };
   let symbol = callee.getSymbol();
   // 다른 파일에서 import 한 래퍼는 원래 선언까지 따라간다
   if (symbol?.isAlias()) symbol = symbol.getAliasedSymbol() ?? symbol;
-  for (const decl of symbol?.getDeclarations() ?? []) {
-    const w = wrappers.get(decl.compilerNode);
-    if (w) return w;
-  }
+  const traced = (symbol?.getDeclarations() ?? []).map((decl) => wrappers.get(decl.compilerNode)).find(Boolean);
+  // 이름이 알려진 래퍼여도 선언을 따라가 확인했으면 확정, 아니면 이름만 보고 고른 것
+  if (KNOWN_WRAPPERS[name]) return traced ?? { index: 0, dir: KNOWN_WRAPPERS[name], byName: true };
+  if (traced) return traced;
   if (!Node.isPropertyAccessExpression(callee) || !['emit', 'on', 'once'].includes(name)) return undefined;
   const receiver = callee.getExpression();
   const text = receiver.getText();
@@ -307,11 +326,12 @@ function receiverType(receiver: Node): string {
   return `${declared ?? ''} ${receiver.getType().getText()}`;
 }
 
-function socketUse(call: CallExpression, wrappers: Map<ts.Node, Wrapper>): { event: string; dir: 'emit' | 'listen' } | undefined {
+function socketUse(call: CallExpression, wrappers: Map<ts.Node, Wrapper>): Omit<SocketUse, 'owner'> | undefined {
   const dir = socketDirection(call, wrappers);
   if (!dir) return undefined;
   const event = literal(call.getArguments()[dir.index]);
-  return event && !SOCKET_RESERVED.has(event) ? { event, dir: dir.dir } : undefined;
+  if (!event || SOCKET_RESERVED.has(event)) return undefined;
+  return { event, dir: dir.dir, ...(dir.byName ? { guesses: ['guess.socketWrapper'] } : {}) };
 }
 
 // ---------- 공용 ----------
