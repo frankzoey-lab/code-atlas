@@ -41,6 +41,8 @@ export interface AtlasNode {
   confidence?: number;
   /** 선언 위 주석 (JSDoc · //) */
   doc?: string;
+  /** 함수 · 메서드: `(a: string): number` 처럼 매개변수와 직접 적은 반환 타입 */
+  signature?: string;
 }
 
 export interface AtlasEdge {

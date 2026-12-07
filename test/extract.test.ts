@@ -82,6 +82,22 @@ describe('extract 주석', () => {
   });
 });
 
+describe('extract signature', () => {
+  it('매개변수와 직접 적은 반환 타입만 남기고, 길면 자른다', () => {
+    const g = extract({ repo, config });
+    const sig = (id: string) => g.nodes.find((n) => n.id === id)?.signature;
+    expect(sig('s:lib/math.ts#add')).toBe('(a: number, b: number)');
+    expect(sig('s:lib/docs.ts#typed')).toBe('<T>(items: T[], pick: (item: T) => string = String): Promise<string[]>');
+    expect(sig('s:services/app.service.ts#AppService.run')).toBe('()');
+    expect(sig('s:services/app.service.ts#AppService.handle')).toBe('()');
+    expect(sig('s:services/app.service.ts#AppService')).toBeUndefined();
+    const wide = sig('s:lib/docs.ts#wide')!;
+    expect(wide).toMatch(/^\(firstVeryLongParameterName: string, secondVeryLongParameterName: number,/);
+    expect(wide.endsWith('…')).toBe(true);
+    expect(wide.length).toBe(161);
+  });
+});
+
 describe('extract 패턴', () => {
   let g: AtlasGraph;
   beforeAll(() => {

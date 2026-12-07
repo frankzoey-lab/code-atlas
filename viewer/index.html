@@ -95,6 +95,9 @@ aside.right { border-left: 1px solid var(--line); }
 .tip { position: fixed; z-index: 10; max-width: 420px; padding: 8px 10px; border-radius: 7px; background: var(--panel); color: var(--fg); border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(0,0,0,.18); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; pointer-events: none; }
 .tip b { display: block; font-family: var(--f-mono); font-size: 12px; margin-bottom: 4px; }
 .tip small { display: block; color: var(--muted); font-family: var(--f-mono); font-size: 11px; margin-top: 4px; }
+.detail .sig { font-family: var(--f-mono); font-size: 12px; margin: 8px 0 0; overflow-wrap: anywhere; }
+.info-list { display: grid; gap: 10px; }
+.info-row { display: grid; gap: 6px; }
 .detail .doc { white-space: pre-wrap; font-size: 12.5px; line-height: 1.5; margin: 8px 0 0; padding: 8px 10px; border-left: 3px solid var(--line); color: var(--fg); }
 .col-head { position: absolute; top: 44px; z-index: 1; color: var(--muted); font-size: 11.5px; letter-spacing: .06em; pointer-events: none; }
 .label { font-size: 11px; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
@@ -322,7 +325,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       all: 'All on', none: 'All off', expand: 'Expand', collapse: 'Collapse', unmatchedTitle: 'Unmatched interfaces ({n})', none2: 'None',
       calls: 'Calls', calledBy: 'Called by', handledBy: 'Handled by', calledFrom: 'Called from', listeners: 'Listeners', emitters: 'Emitters',
       outOfScope: 'Out of scope', jev: 'Jev · confidence {c}', jevTitle: 'Feature picked by TypeSafe Jev, not by a path rule',
-      callSites: 'Call sites', moreSites: '{n} more', expand: 'Expand', collapse: 'Collapse',
+      callSites: 'Call sites', moreSites: '{n} more', expand: 'Expand', collapse: 'Collapse', 'info.analysis': 'Analysis',
       meta: '{files} files · {symbols} symbols · {edges} edges · {date}',
       'theme.system': 'Theme: system', 'theme.light': 'Theme: light', 'theme.dark': 'Theme: dark', langButton: '한국어',
       openEditor: 'Open in {editor}', 'editor.aria': 'Editor for "open" links', 'editor.none': 'Editor: off',
@@ -351,7 +354,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       all: '모두 켜기', none: '모두 끄기', expand: '모두 펼치기', collapse: '모두 접기', unmatchedTitle: '짝 없는 인터페이스 ({n})', none2: '없음',
       calls: '부르는 것', calledBy: '불리는 곳', handledBy: '처리하는 곳', calledFrom: '호출하는 곳', listeners: '받는 곳', emitters: '보내는 곳',
       outOfScope: '범위 밖', jev: 'Jev 분류 · 신뢰도 {c}', jevTitle: '경로 규칙이 아니라 TypeSafe Jev 가 고른 기능',
-      callSites: '호출 위치', moreSites: '외 {n}곳', expand: '펼치기', collapse: '접기',
+      callSites: '호출 위치', moreSites: '외 {n}곳', expand: '펼치기', collapse: '접기', 'info.analysis': '분석',
       meta: '파일 {files} · 심볼 {symbols} · 간선 {edges} · {date}',
       'theme.system': '테마: 시스템', 'theme.light': '테마: 라이트', 'theme.dark': '테마: 다크', langButton: 'English',
       openEditor: '{editor} 에서 열기', 'editor.aria': '"열기" 링크에 쓸 에디터', 'editor.none': '에디터: 끄기',
@@ -821,6 +824,63 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     }).join('') + '</ul>';
   }
 
+  // ---------- 상세: 분석 ----------
+  let infoIndex;
+  /** 노드 id → 그 노드가 든 중복 · 순환 (처음 쓸 때 한 번 만든다) */
+  function analysisOf(id) {
+    if (!infoIndex) {
+      infoIndex = new Map();
+      const put = (ids, key, item) => {
+        for (const m of ids) {
+          if (!infoIndex.has(m)) infoIndex.set(m, { dups: [], callCycles: [], importCycles: [] });
+          infoIndex.get(m)[key].push(item);
+        }
+      };
+      for (const d of G.analysis?.duplicates || []) put(d.members, 'dups', d);
+      for (const c of G.analysis?.callCycles || []) put(c.members, 'callCycles', c);
+      for (const c of G.analysis?.importCycles || []) put(c.members, 'importCycles', c);
+    }
+    return infoIndex.get(id);
+  }
+
+  /** 중복 묶음의 Jev 배지. 신뢰도가 기준보다 낮으면 같음 · 다름 대신 애매 (예전 graph.json 은 sure 가 없어 확실한 답으로 본다) */
+  function jevBadge(d) {
+    if (!d.jev) return '';
+    const sure = d.jev.sure !== false;
+    const key = !sure ? 'an.jevUnsure' : d.jev.same ? 'an.jevSame' : 'an.jevDiff';
+    // 셋 이상인 묶음은 앞의 두 함수로 물었다
+    const text = T(key, { c: Number(d.jev.confidence).toFixed(2), answer: T(d.jev.same ? 'an.answerSame' : 'an.answerDiff') }) + (d.members.length > 2 ? ` ${T('an.jevFirstTwo')}` : '');
+    return `<span class="an-badge ${!sure ? 'unsure' : d.jev.same ? 'same' : 'diff'}">${esc(text)}</span>`;
+  }
+
+  const infoLink = (id) => {
+    const n = nodes.get(id);
+    return n ? `<button data-info="${esc(id)}" title="${esc(n.path)}">${esc(n.kind === 'file' ? n.path : n.name)}</button>` : `<span>${esc(idLabel(id))}</span>`;
+  };
+
+  /** 이 노드가 든 중복 함수 · 호출 순환 · import 순환. 없으면 빈 문자열 */
+  function infoHtml(n) {
+    const a = analysisOf(n.id);
+    if (!a) return '';
+    const rows = [];
+    for (const d of a.dups) {
+      const head = d.similarity === 1 ? T('an.identical', { n: d.members.length }) : T('an.similar', { pct: Math.round(d.similarity * 100) });
+      rows.push(`<div class="info-row"><div class="an-head"><span>${esc(head)}</span>${jevBadge(d)}</div>
+        <div class="an-path">${d.members.filter((m) => m !== n.id).map(infoLink).join('')}</div></div>`);
+    }
+    for (const [list, key] of [[a.callCycles, 'an.callCycle'], [a.importCycles, 'an.importCycle']]) {
+      for (const c of list) {
+        // path 는 대표 순환 하나라 이 노드가 빠질 수 있다. 그때는 순환에 든 전체를 보여 준다
+        const body = c.path.includes(n.id) ? c.path.map(infoLink).join('<span class="arrow">→</span>') : c.members.map(infoLink).join('');
+        rows.push(`<div class="info-row"><div class="an-head"><span>${esc(T(key, { n: c.members.length }))}</span></div>
+          <div class="an-path">${body}</div></div>`);
+      }
+    }
+    return `<div><div class="label">${esc(T('info.analysis'))} (${rows.length})</div><div class="info-list">${rows.join('')}</div></div>`;
+  }
+
+  const sigHtml = (n) => (n.signature ? `<p class="sig">${esc(n.name)}${esc(n.signature)}</p>` : '');
+
   function showDetail(id) {
     const box = document.getElementById('detail');
     if (!id) { box.innerHTML = `<p class="empty">${T('map.clickHint')}</p>`; return; }
@@ -836,10 +896,12 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
         <span class="kind">${esc(KIND[n.kind] || n.kind)}</span> <span class="kind" style="border-color:${safeColor(color[n.feature])}">${esc(badgeLabel(n.feature))}</span>
         ${n.boundary ? `<span class="kind">${T('outOfScope')}</span>` : ''}
         ${n.classifiedBy === 'jev' ? `<span class="kind" title="${esc(T('jevTitle'))}">${T('jev', { c: Number(n.confidence).toFixed(2) })}</span>` : ''}
+        ${sigHtml(n)}
         <p class="path">${esc(where)}</p>
         ${n.notes?.length ? `<p class="note">${esc(noteText(n))}</p>` : ''}
         ${n.refs?.length ? `<p class="path">${T('callSites')}<br>${n.refs.slice(0, 12).map(esc).join('<br>')}${n.refs.length > 12 ? `<br>${T('moreSites', { n: n.refs.length - 12 })}` : ''}</p>` : ''}
         ${editorButton(n)}</div>
+      ${infoHtml(n)}
       <div><div class="label">${outLabel} (${out.length})</div>${listOf(out, 'target')}</div>
       <div><div class="label">${incLabel} (${inc.length})</div>${listOf(inc, 'source')}</div>
       ${children.has(id) ? `<button class="btn" data-toggle="${esc(id)}">${state.expanded.has(id) ? T('collapse') : T('expand')}</button>` : ''}`;
@@ -1340,11 +1402,13 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
         <span class="kind">${esc(KIND[n.kind] || n.kind)}</span>
         ${n.kind === 'interface' ? '' : `<span class="kind" style="border-color:${safeColor(color[n.feature])}">${esc(badgeLabel(n.feature))}</span>`}
         ${n.classifiedBy === 'jev' ? `<span class="kind" title="${esc(T('jevTitle'))}">${T('jev', { c: Number(n.confidence).toFixed(2) })}</span>` : ''}
+        ${sigHtml(n)}
         <p class="path">${esc(where)}</p>
         ${n.doc ? `<p class="doc">${esc(n.doc)}</p>` : ''}
         ${n.notes?.length ? `<p class="note">${esc(noteText(n))}</p>` : ''}
         ${n.refs?.length ? `<p class="path">${T('callSites')}<br>${n.refs.slice(0, 12).map(esc).join('<br>')}</p>` : ''}
         ${editorButton(n)}</div>
+      ${infoHtml(n)}
       ${fxList(out, ids, outLabel)}
       ${fxList(inc, ids, incLabel)}`;
   }
@@ -1455,6 +1519,12 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
   document.getElementById('detail').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-fx]');
     if (b) fxFocus(b.dataset.fx);
+    // 분석 섹션의 이름은 어느 탭에서 눌러도 포커스 탭에서 그 함수 · 파일로
+    const info = ev.target.closest('[data-info]');
+    if (info && nodes.has(info.dataset.info)) {
+      if (document.getElementById('panel-focus').hidden) showTab('focus');
+      fxFocus(info.dataset.info);
+    }
   });
 
   // ---------- 조작 ----------
@@ -1615,11 +1685,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
         const sure = d.jev && d.jev.sure !== false;
         if (d.similarity < AN.minSim || (AN.jevOnly && !(sure && d.jev.same)) || !anVisible(d.members)) continue;
         const head = d.similarity === 1 ? T('an.identical', { n: d.members.length }) : T('an.similar', { pct: Math.round(d.similarity * 100) });
-        // 셋 이상인 묶음은 앞의 두 함수로 물었다
-        const jevKey = !d.jev ? '' : !sure ? 'an.jevUnsure' : d.jev.same ? 'an.jevSame' : 'an.jevDiff';
-        const jevText = d.jev ? T(jevKey, { c: Number(d.jev.confidence).toFixed(2), answer: T(d.jev.same ? 'an.answerSame' : 'an.answerDiff') }) + (d.members.length > 2 ? ` ${T('an.jevFirstTwo')}` : '') : '';
-        const jev = d.jev ? `<span class="an-badge ${!sure ? 'unsure' : d.jev.same ? 'same' : 'diff'}">${esc(jevText)}</span>` : '';
-        parts.push(`<div class="an-item"><div class="an-head"><b>${esc(head)}</b><span>${esc(T('an.tokens', { n: d.tokens }))}</span>${jev}</div>
+        parts.push(`<div class="an-item"><div class="an-head"><b>${esc(head)}</b><span>${esc(T('an.tokens', { n: d.tokens }))}</span>${jevBadge(d)}</div>
           <div class="an-members${d.members.length === 2 ? ' pair' : ''}">${d.members.map(anFn).join('')}</div></div>`);
       }
     }
