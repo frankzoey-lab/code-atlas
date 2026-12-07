@@ -1,4 +1,5 @@
 import { basename, resolve } from 'node:path';
+import { findTypeDuplicates } from '../analyze/typeDups.js';
 import { ResolvedConfig } from '../config.js';
 import { AtlasEdge, AtlasGraph, AtlasNode, EdgeKind, Feature } from '../graph.js';
 import { analyzeRepo, finishAnalysis, RepoAnalysis } from '../analyze/index.js';
@@ -6,6 +7,7 @@ import { collectInterfaces, RepoInterfaces } from '../interface/collect.js';
 import { collectEdges } from './calls.js';
 import { findTsconfig, loadProject, relPathOf } from './project.js';
 import { collectSymbols, dirId, fileId, newSymbolIndex, resolvePending } from './symbols.js';
+import { resolveTypes } from './types.js';
 
 export interface ExtractOptions {
   repo: string;
@@ -26,6 +28,7 @@ export function extract(options: ExtractOptions): AtlasGraph {
   const { graph, analysis } = extractRepo(options);
   if (analysis) {
     graph.analysis = finishAnalysis([analysis], graph.edges, new Map(graph.nodes.map((n) => [n.id, n])), options.config.analysis);
+    if (graph.types) graph.types.duplicates = findTypeDuplicates(graph.types.decls, options.config.analysis.minSimilarity);
   }
   return graph;
 }
@@ -83,6 +86,8 @@ export function extractRepo({ repo, config, scope, externals, interfaceBase, ana
 
   for (const { sf, rel } of files) collectEdges(sf, rel, { index, external }, sink);
 
+  let types = resolveTypes(index.types);
+
   const interfaces = interfaceBase ? collectInterfaces(files, index, interfaceBase) : undefined;
 
   let edges = dropImportsCoveredByCalls([...counts.values()], all);
@@ -120,6 +125,18 @@ export function extractRepo({ repo, config, scope, externals, interfaceBase, ana
       }
     }
     nodes = nodes.filter((n) => keep.has(n.id));
+    // scope 안 타입과, scope 안(경계 노드 제외) 노드가 쓰는 타입만 남긴다
+    const inScopeIds = new Set(nodes.filter((n) => !n.boundary).map((n) => n.id));
+    const used = new Set(types.uses.filter((u) => inScopeIds.has(u.by)).map((u) => u.type));
+    const kept = new Set(types.decls.filter((d) => d.path === scope || d.path.startsWith(`${scope}/`) || used.has(d.id)).map((d) => d.id));
+    types = {
+      decls: types.decls.filter((d) => kept.has(d.id)).map((d) => ({
+        ...d,
+        ...(d.extends ? { extends: d.extends.filter((b) => kept.has(b)) } : {}),
+        ...(d.from ? { from: d.from.filter((b) => kept.has(b)) } : {}),
+      })),
+      uses: types.uses.filter((u) => kept.has(u.type) && (keep.has(u.by) || kept.has(u.by))),
+    };
     if (found) {
       // scope 안(경계 노드 제외)에 걸친 결과만 남긴다
       const inside = new Set(nodes.filter((n) => !n.boundary).map((n) => n.id));
@@ -149,6 +166,7 @@ export function extractRepo({ repo, config, scope, externals, interfaceBase, ana
     },
     features,
     ...(config.groups.length ? { groups: config.groups } : {}),
+    ...(types.decls.length ? { types } : {}),
     nodes,
     edges,
   };
