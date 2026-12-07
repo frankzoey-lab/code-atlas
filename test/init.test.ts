@@ -69,7 +69,7 @@ describe('init --yes', () => {
     const g = buildWorkspace(loadWorkspace(join(dir, 'atlas.workspace.json')));
     expect(g.nodes.some((n) => n.kind === 'endpoint' && !n.unmatched)).toBe(true);
     expect(g.meta.roots?.fe).toBe(join(ws, 'fe'));
-  });
+  }, 20_000); // 두 repo 를 추출하고 그린다. Windows CI 에서 5초를 넘긴다
 
   it('Jev 사용을 따로 묻고 workspace 에 저장한다 (기본은 아니오)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'atlas-init-'));
