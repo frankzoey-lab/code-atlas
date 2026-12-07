@@ -250,3 +250,106 @@ describe('matchRoute', () => {
     expect(r.reason?.code).toBe('note.ambiguous');
   });
 });
+
+describe('workspace 타입 대조', () => {
+  let g: AtlasGraph;
+  beforeAll(() => {
+    g = buildWorkspace(ws);
+  });
+  const of = (fn: string, part: string) =>
+    g.types!.contracts!.find((c) => c.call === `fe:s:api/orders.ts#${fn}` && c.part === part);
+  const order = (name: string) => `be:t:orders.controller.ts#${name}`;
+
+  it('body: 객체 리터럴 키를 @Body DTO 와 대조한다 (빠진 필수 필드 · DTO 에 없는 키)', () => {
+    expect(of('createOrder', 'body')).toMatchObject({
+      endpoint: `${HTTP}:POST /orders`, handler: 'be:s:orders.controller.ts#OrdersController.create',
+      fe: { keys: ['item', 'count'] }, be: order('CreateOrderDto'), missing: ['qty'], extra: ['count'],
+    });
+    expect(of('createOrder', 'body')?.guess).toBeUndefined();
+  });
+
+  it('PartialType(OmitType(…)) · PickType(…) DTO 는 원본 필드로 푼다 (Partial 이면 모두 optional)', () => {
+    expect(of('updateOrder', 'body')).toMatchObject({ fe: { keys: ['qty'] }, be: order('UpdateOrderDto'), missing: [], extra: [] });
+    const types = g.types!.decls;
+    const update = types.find((d) => d.id === order('UpdateOrderDto'))!;
+    expect(update.fields.map((f) => [f.name, !!f.optional])).toEqual([['item', true], ['qty', true], ['memo', true]]);
+    expect(update.from).toEqual([order('CreateOrderDto')]);
+    expect(types.find((d) => d.id === order('OrderKeyDto'))!.fields.map((f) => f.name)).toEqual(['item']);
+  });
+
+  it('mapped 조상이 뒤에 있어도 · `as const` 키도 풀고, 키가 변수면 대조하지 않는다', () => {
+    const types = g.types!.decls;
+    const fields = (n: string) => types.find((d) => d.id === order(n))!.fields.map((f) => f.name);
+    expect(fields('PatchMidDto').sort()).toEqual(['item', 'qty']);
+    expect(fields('OrderNoNoteDto')).toEqual(['item', 'qty']);
+    expect(types.find((d) => d.id === order('OrderDynDto'))!.unresolved).toBe(true);
+    expect(of('createOrderDyn', 'body')).toBeUndefined();
+    // class-validator 데코레이터가 없는 entity 의 기본값은 선택이 아니다
+    expect(types.find((d) => d.id === order('OrderEntity'))!.fields.find((f) => f.name === 'status')?.optional).toBeUndefined();
+  });
+
+  it('비교 · 복합 대입은 고친 것이 아니고, axios 의 { data, params } 는 body 다', () => {
+    expect(of('createOrderChecked', 'body')).toMatchObject({ fe: { keys: ['item', 'qty'] }, missing: [], extra: [] });
+    expect(of('createOrderChecked', 'body')?.fe.open).toBeUndefined();
+    expect(of('createOrderEnvelope', 'body')).toMatchObject({ fe: { keys: ['data', 'params'] }, missing: ['item', 'qty'] });
+  });
+
+  it('spread 가 있으면 빠진 필드는 모른다 (짐작)', () => {
+    expect(of('createOrderLoose', 'body')).toMatchObject({ fe: { keys: ['item', 'qty'], open: true }, missing: [], extra: [], guess: true });
+  });
+
+  it('query: config 의 params 키를 @Query 타입과, 응답: 타입 인자를 반환 타입(Promise<X[]> 벗김)과', () => {
+    expect(of('listOrders', 'query')).toMatchObject({ fe: { keys: ['page'] }, be: order('ListOrdersQuery'), missing: [], extra: [] });
+    expect(of('listOrders', 'response')).toMatchObject({ fe: { type: 'fe:t:api/orders.ts#OrderLite' }, be: order('OrderDto'), missing: [] });
+    expect(of('listOrders', 'response')?.guess).toBeUndefined();
+  });
+
+  it('응답: 받은 변수의 `as T` 캐스트로 짐작하고, 반환 타입에 없는 필드를 남긴다', () => {
+    expect(of('getOrder', 'response')).toMatchObject({ fe: { type: 'fe:t:api/orders.ts#Order' }, be: order('OrderDto'), missing: ['price'], guess: true });
+    expect(of('createOrder', 'response')).toMatchObject({ missing: ['price'], guess: true });
+  });
+
+  it('호출 쪽 타입이 선택으로 둔 필수 필드는 maybe 로 · 호출한 줄을 남긴다', () => {
+    expect(of('createOrderTyped', 'body')).toMatchObject({ fe: { type: 'fe:t:api/orders.ts#OrderInput' }, missing: [], extra: [], maybe: ['qty'] });
+    expect(of('createOrderTyped', 'body')?.line).toBeGreaterThan(1);
+  });
+
+  it('풀지 못한 캐스트는 대조하지 않고, 만든 뒤 고친 객체는 키를 다 모른다', () => {
+    expect(of('createOrderAny', 'body')).toBeUndefined();
+    expect(of('createOrderBuilt', 'body')).toMatchObject({ fe: { keys: ['item'], open: true }, missing: [], guess: true });
+  });
+
+  it('응답: 한쪽만 배열이면 array 로 알린다', () => {
+    expect(of('firstOrders', 'response')).toMatchObject({ array: { fe: false, be: true } });
+    expect(of('listOrders', 'response')?.array).toBeUndefined();
+  });
+
+  it('응답: 일부 필드 캐스트 · 같은 이름을 가린 콜백 매개변수 캐스트는 응답으로 보지 않는다', () => {
+    expect(of('getOrderPart', 'response')).toBeUndefined();
+    expect(of('getOrderShadow', 'response')).toBeUndefined();
+  });
+
+  it('post 의 두 번째 인자는 늘 body 다 ({ data, params } 모양이어도)', () => {
+    expect(of('postEnvelope', 'body')).toMatchObject({ fe: { keys: ['data', 'params'] } });
+  });
+
+  it('못 푼 mapped 를 가져다 만든 타입 · 인자 하나를 못 푼 IntersectionType 은 대조하지 않고, import 한 키는 푼다', () => {
+    const types = g.types!.decls;
+    expect(types.find((d) => d.id === order('ChildOfExtDto'))!.unresolved).toBe(true);
+    expect(types.find((d) => d.id === order('OrderPagedDto'))!.unresolved).toBe(true);
+    // 패키지 타입을 바로 extends 해도 필드를 다 모른다
+    expect(types.find((d) => d.id === order('ExtChildDto'))!.unresolved).toBe(true);
+    // 메서드만 있는 부모(BaseEntity 등)는 필드를 더하지 않는다 · ns.Base 는 지도 안 타입으로 · Mixin(…) 은 모른다
+    expect(types.find((d) => d.id === order('OrderRecord'))!.unresolved).toBeUndefined();
+    expect(types.find((d) => d.id === order('OrderWithColumns'))!.extends).toEqual(['be:t:base.ts#Columns']);
+    expect(types.find((d) => d.id === order('OrderMixed'))!.unresolved).toBe(true);
+    expect(of('createChild', 'body')).toBeUndefined();
+    expect(of('createPaged', 'body')).toBeUndefined();
+    expect(types.find((d) => d.id === order('OrderNoNote2Dto'))!.fields.map((f) => f.name)).toEqual(['item', 'qty']);
+  });
+
+  it('@Body(\'id\') 처럼 필드 하나만 받는 매개변수 · 타입을 모르는 쪽은 대조하지 않는다', () => {
+    expect(of('getOrder', 'body')).toBeUndefined();
+    expect(g.types!.contracts!.every((c) => c.call.startsWith('fe:s:api/orders.ts#'))).toBe(true);
+  });
+});

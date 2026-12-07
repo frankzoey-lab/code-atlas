@@ -130,7 +130,11 @@ export function extractRepo({ repo, config, scope, externals, interfaceBase, ana
     const used = new Set(types.uses.filter((u) => inScopeIds.has(u.by)).map((u) => u.type));
     const kept = new Set(types.decls.filter((d) => d.path === scope || d.path.startsWith(`${scope}/`) || used.has(d.id)).map((d) => d.id));
     types = {
-      decls: types.decls.filter((d) => kept.has(d.id)).map((d) => (d.extends ? { ...d, extends: d.extends.filter((b) => kept.has(b)) } : d)),
+      decls: types.decls.filter((d) => kept.has(d.id)).map((d) => ({
+        ...d,
+        ...(d.extends ? { extends: d.extends.filter((b) => kept.has(b)) } : {}),
+        ...(d.from ? { from: d.from.filter((b) => kept.has(b)) } : {}),
+      })),
       uses: types.uses.filter((u) => kept.has(u.type) && (keep.has(u.by) || kept.has(u.by))),
     };
     if (found) {
