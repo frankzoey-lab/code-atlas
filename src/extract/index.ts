@@ -1,4 +1,5 @@
 import { basename, resolve } from 'node:path';
+import { findTypeDuplicates } from '../analyze/typeDups.js';
 import { ResolvedConfig } from '../config.js';
 import { AtlasEdge, AtlasGraph, AtlasNode, EdgeKind, Feature } from '../graph.js';
 import { analyzeRepo, finishAnalysis, RepoAnalysis } from '../analyze/index.js';
@@ -27,6 +28,7 @@ export function extract(options: ExtractOptions): AtlasGraph {
   const { graph, analysis } = extractRepo(options);
   if (analysis) {
     graph.analysis = finishAnalysis([analysis], graph.edges, new Map(graph.nodes.map((n) => [n.id, n])), options.config.analysis);
+    if (graph.types) graph.types.duplicates = findTypeDuplicates(graph.types.decls, options.config.analysis.minSimilarity);
   }
   return graph;
 }

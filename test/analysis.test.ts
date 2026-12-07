@@ -12,6 +12,31 @@ const repo = resolve(import.meta.dirname, 'fixture-analysis');
 const config = resolveConfig({ analysis: { minTokens: 30, minSimilarity: 0.8 } });
 const id = (file: string, name: string) => `s:src/${file}.ts#${name}`;
 
+describe('중복 타입', () => {
+  const dups = extract({ repo, config }).types!.duplicates!;
+  const t = (name: string) => `t:src/views.ts#${name}`;
+  const setOf = (name: string) => dups.filter((d) => d.members.includes(t(name)));
+
+  it('필드 이름이 같으면 똑같음(1), 하나 더 있으면 기준 이상으로 비슷함 (필드 타입은 보지 않는다)', () => {
+    expect(setOf('OrderRow').find((d) => d.similarity === 1)?.members.sort()).toEqual([t('OrderRow'), t('OrderView')].sort());
+    const similar = setOf('OrderSummary');
+    expect(similar).toHaveLength(1);
+    expect(similar[0].similarity).toBe(0.8);
+  });
+
+  it('가져온 타입의 필드까지 펼쳐 비교하고, 가져다 만든 쌍과 필드 3개 미만은 뺀다', () => {
+    expect(setOf('PostCopy').map((d) => [d.similarity, d.members.sort()])).toEqual([[1, [t('Post'), t('PostCopy')]]]);
+    expect(setOf('BaseEntity').some((d) => d.members.includes(t('Post')))).toBe(false);
+    expect(setOf('Tiny')).toEqual([]);
+    // 같은 부모에서 온 필드 8개가 겹칠 뿐인 형제는 중복이 아니다
+    expect(setOf('Invoice')).toEqual([]);
+  });
+
+  it('--no-analysis 면 없다', () => {
+    expect(extract({ repo, config, analysis: false }).types?.duplicates).toBeUndefined();
+  });
+});
+
 describe('중복 함수', () => {
   const a = extract({ repo, config }).analysis!;
 

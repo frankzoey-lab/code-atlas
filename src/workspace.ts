@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import picomatch from 'picomatch';
 import { loadConfig, ResolvedConfig } from './config.js';
+import { findTypeDuplicates } from './analyze/typeDups.js';
 import { finishAnalysis, FunctionPrint, prefixAnalysis, RepoAnalysis } from './analyze/index.js';
 import { extractRepo } from './extract/index.js';
 import { AtlasEdge, AtlasGraph, AtlasNode, Feature, OTHER_FEATURE, TypeInfo } from './graph.js';
@@ -249,6 +250,7 @@ export function assembleWorkspace(ws: WorkspaceConfig, repos: ExtractedRepo[]): 
     // 지문은 repo 별 minTokens 로 이미 걸렀다. 유사도는 repo 마다 다르면 가장 느슨한 쪽으로 한 번에 비교한다 (FE · BE 사이 중복도 잡는다)
     const settings = { minSimilarity: Math.min(...repos.map((r) => r.config.analysis.minSimilarity)) };
     graph.analysis = finishAnalysis(analyses, graph.edges, new Map(graph.nodes.map((n) => [n.id, n])), settings);
+    if (graph.types) graph.types.duplicates = findTypeDuplicates(graph.types.decls, settings.minSimilarity);
   }
   return { graph, warnings, prints: analyses.flatMap((a) => a.prints) };
 }

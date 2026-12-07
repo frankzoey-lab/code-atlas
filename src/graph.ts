@@ -159,9 +159,19 @@ export interface TypeUse {
   role: 'param' | 'return' | 'props' | 'local' | 'field';
 }
 
+/** 필드 이름이 같거나(similarity 1, 2개 이상) 비슷한(두 타입) 타입 묶음 */
+export interface TypeDupSet {
+  members: string[];
+  similarity: number;
+  /** 가장 작은 타입의 필드 수 (가져온 타입의 필드 포함) */
+  fields: number;
+}
+
 export interface TypeInfo {
   decls: TypeDecl[];
   uses: TypeUse[];
+  /** 분석을 켰을 때만 (--no-analysis 면 없다) */
+  duplicates?: TypeDupSet[];
 }
 
 export interface Analysis {
