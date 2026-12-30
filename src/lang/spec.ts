@@ -14,7 +14,10 @@ export type Expr =
   /** 지역 변수가 아닌 이름: 필드 · class · 가져온 이름 */
   | { k: 'name'; name: string }
   | { k: 'member'; of: Expr | undefined; name: string }
-  | { k: 'call'; call: CallRef };
+  /** 컬렉션의 원소 (`x[0]` · foreach). 컬렉션 타입의 이름은 `Foo[]` 로 적는다 */
+  | { k: 'item'; of: Expr }
+  /** fallback: repo 밖 함수일 때의 결과 타입 (`GetComponent<Foo>()`) */
+  | { k: 'call'; call: CallRef; fallback?: string };
 
 export interface CallRef {
   /** plain: f() · A::f(), member: x.f(), new: 생성 */
@@ -61,6 +64,8 @@ export interface FnDecl extends Decl {
   returns?: string;
   /** 이 파일(과 이 파일을 include 한 곳)에서만 보인다 (static · 익명 namespace) */
   local?: boolean;
+  /** 첫 매개변수의 메서드처럼 부른다 (C# 확장 메서드) */
+  extension?: boolean;
   signature?: string;
   /** 중복 비교용 지문 (id 는 driver 가 채운다) */
   print?: FunctionPrint;
@@ -148,6 +153,8 @@ export interface LanguageSpec {
   separator: string;
   /** false: `f()` 가 같은 class 의 메서드를 뜻하지 않는다 (Python 은 self.f()) */
   implicitSelf?: boolean;
+  /** 필드도 repo 안 class 도 아니면 repo 밖 타입으로 볼 이름 (C# 은 타입을 대문자로 시작한다) */
+  typeLike?: RegExp;
   /** false: overload 가 없는 언어 (같은 이름이 또 있으면 조건부 정의다) */
   overloads?: boolean;
   print: PrintRules;

@@ -122,3 +122,29 @@ describe('Python', () => {
     expect(imports).toEqual(['f:src/shop/services/__init__.py>f:src/shop/services/orders.py']);
   });
 });
+
+describe('C#', () => {
+  let g: AtlasGraph;
+  beforeAll(async () => { g = await load('fixture-csharp'); });
+  const pin = (name: string) => `s:Game/Pin.cs#Game.Pins.${name}`;
+  const rack = (name: string) => `s:Game/Rack.cs#Game.Rack.${name}`;
+
+  it('class · interface · 메서드를 XML 주석의 summary · signature 와 함께, Unity 캐시는 뺀다', () => {
+    expect(g.nodes.find((n) => n.id === pin('Pin'))).toMatchObject({ kind: 'class', doc: 'One pin. See Rack.' });
+    expect(g.nodes.find((n) => n.id === pin('Pin.Hit'))).toMatchObject({ kind: 'method', signature: '(int damage): void' });
+    expect(g.nodes.some((n) => n.name === 'Cached')).toBe(false);
+  });
+
+  it('partial class · property · overload · 바깥 class 의 static 메서드', () => {
+    const LOG = 's:Game/Pin.Log.cs#Game.Pins.Pin.Log';
+    expect(callsOf(g, pin('Pin.Hit'))).toEqual([LOG, pin('Shield.Absorb')].sort());
+    expect(callsOf(g, `${pin('Pin.Hit')}~22`)).toEqual([pin('Pin.Hit')]);
+    expect(callsOf(g, pin('Pin.Marker.Draw'))).toEqual([LOG]);
+  });
+
+  it('foreach 원소 · 확장 메서드 · interface · 밖의 타입, GetComponent<T>() · 이벤트 연결', () => {
+    // GUI.Label 은 Shield.Label 이 아니다
+    expect(callsOf(g, rack('Strike'))).toEqual([`${pin('Pin.Hit')}~22`, pin('IHittable'), pin('Pin'), pin('PinExtensions.IsStanding')].sort());
+    expect(callsOf(g, rack('Awake'))).toEqual([rack('OnCleared'), pin('Shield.Absorb')].sort());
+  });
+});

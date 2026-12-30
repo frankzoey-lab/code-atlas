@@ -6,13 +6,14 @@ import type { ResolvedConfig } from '../config.js';
 import { cleanComment, LICENSE, fileId } from '../extract/symbols.js';
 import { AtlasEdge, AtlasNode } from '../graph.js';
 import { cpp } from './cpp.js';
+import { csharp } from './csharp.js';
 import { createLinker } from './link.js';
 import { loadParsers, parse } from './parser.js';
 import { python } from './python.js';
 import { FileUnit, FnDecl, LanguageSpec, PrintRules, SyntaxNode } from './spec.js';
 
 /** TypeScript · JavaScript 말고 구문 분석으로 읽는 언어 */
-export const LANGUAGES: LanguageSpec[] = [cpp, python];
+export const LANGUAGES: LanguageSpec[] = [cpp, python, csharp];
 
 export interface LanguageStats {
   id: string;
@@ -38,7 +39,7 @@ export interface LanguageResult {
   stats: LanguageStats[];
 }
 
-const SKIP_DIRS = new Set(['node_modules', '.git', '__pycache__', '.venv', 'venv', 'site-packages']);
+const SKIP_DIRS = new Set(['node_modules', '.git', '__pycache__', '.venv', 'venv', 'site-packages', 'PackageCache']);
 /** 이보다 큰 파일은 읽지 않고 개수를 알린다 (디컴파일 결과는 10MB 가 넘기도 한다) */
 const MAX_BYTES = 32_000_000;
 
@@ -108,7 +109,9 @@ function docAbove(lines: string[], row: number): string | undefined {
   if (top === row) return undefined;
   const raw = lines.slice(top, row).join('\n');
   if (LICENSE.test(raw)) return undefined;
-  return cleanComment(raw.replace(/^(\s*)\/\/[/!]/gm, '$1//').replace(/<\/?summary>/g, ''));
+  return cleanComment(raw.replace(/^(\s*)\/\/[/!]/gm, '$1//')
+    // C# XML 주석은 summary 만
+    .replace(/<\/summary>[\s\S]*$/, '').replace(/<summary>/g, '').replace(/<\w+ \w+="([^"]*)"\s*\/>/g, '$1'));
 }
 
 /** 한 repo 에서 TypeScript 말고 다른 언어 파일을 모두 읽어 노드 · 간선으로 만든다 */
