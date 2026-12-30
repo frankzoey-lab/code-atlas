@@ -8,10 +8,11 @@ import { AtlasEdge, AtlasNode } from '../graph.js';
 import { cpp } from './cpp.js';
 import { createLinker } from './link.js';
 import { loadParsers, parse } from './parser.js';
+import { python } from './python.js';
 import { FileUnit, FnDecl, LanguageSpec, PrintRules, SyntaxNode } from './spec.js';
 
 /** TypeScript · JavaScript 말고 구문 분석으로 읽는 언어 */
-export const LANGUAGES: LanguageSpec[] = [cpp];
+export const LANGUAGES: LanguageSpec[] = [cpp, python];
 
 export interface LanguageStats {
   id: string;

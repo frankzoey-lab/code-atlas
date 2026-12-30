@@ -1,7 +1,7 @@
 {
   "name": "code-atlas",
   "version": "0.1.0",
-  "description": "Draw files, functions and call relations of TypeScript and C/C++ repos — across frontend and backend — as an interactive HTML map.",
+  "description": "Draw files, functions and call relations of TypeScript, C/C++ and Python repos — across frontend and backend — as an interactive HTML map.",
   "keywords": [
     "typescript",
     "call-graph",

@@ -9,7 +9,7 @@ export interface Msg {
 }
 
 const en = {
-  'cli.usage': `code-atlas — draw files, functions and their call relations of TypeScript and C/C++ repos
+  'cli.usage': `code-atlas — draw files, functions and their call relations of TypeScript, C/C++ and Python repos
 
 Usage:
   code-atlas init [--repo <path|gh:owner/repo|git-url[#branch]>]... [--yes] [--dir atlas]
@@ -112,7 +112,7 @@ Options:
 export type MessageCode = keyof typeof en;
 
 const ko: Record<MessageCode, string> = {
-  'cli.usage': `code-atlas — TypeScript · C/C++ 저장소의 파일 · 함수와 호출 관계를 그립니다
+  'cli.usage': `code-atlas — TypeScript · C/C++ · Python 저장소의 파일 · 함수와 호출 관계를 그립니다
 
 사용법:
   code-atlas init [--repo <경로|gh:owner/repo|git 주소[#브랜치]>]... [--yes] [--dir atlas]

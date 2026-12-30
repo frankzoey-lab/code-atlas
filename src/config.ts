@@ -27,7 +27,7 @@ export interface ClassifyConfig {
 export interface AtlasConfig {
   /** 대상 저장소 안의 tsconfig 경로. 기본 tsconfig.json */
   tsconfig?: string;
-  /** 읽을 언어: "typescript" · "cpp". 생략하면 있는 것을 모두 읽는다 */
+  /** 읽을 언어: "typescript" · "cpp" · "python". 생략하면 있는 것을 모두 읽는다 */
   languages?: string[];
   /** init 이 만든 초안. 규칙을 다듬은 뒤 지워야 지도를 만든다 (--allow-draft 로 무시) */
   draft?: boolean;

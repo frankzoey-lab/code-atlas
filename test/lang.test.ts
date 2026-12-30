@@ -86,3 +86,39 @@ describe('C/C++', () => {
     expect(only.nodes.filter((n) => n.kind === 'file').map((n) => n.path)).toEqual(['tools/run.ts']);
   });
 });
+
+describe('Python', () => {
+  let g: AtlasGraph;
+  beforeAll(async () => { g = await load('fixture-python'); });
+  const SVC = 's:src/shop/services/orders.py#OrderService';
+  const REPO = 's:src/shop/repo.py#OrderRepo';
+  const PRICE = 's:src/shop/pricing.py#price_of';
+
+  it('class · 메서드 · 함수를 docstring 첫 문단 · signature 와 함께', () => {
+    expect(g.nodes.find((n) => n.id === SVC)).toMatchObject({ kind: 'class', doc: 'Places orders.', feature: 'Src' });
+    expect(g.nodes.find((n) => n.id === `${SVC}.place`)).toMatchObject({ kind: 'method', signature: '(self, item: str, qty: int = 1): int' });
+    // 함수 안의 함수는 노드가 아니라 바깥 함수의 일부다
+    expect(g.nodes.some((n) => n.name === 'positive')).toBe(false);
+    expect(callsOf(g, `${SVC}._check`)).toEqual(['s:src/shop/services/orders.py#clamp']);
+  });
+
+  it('self 필드는 타입 힌트 · 생성 함수의 반환 타입으로, 모듈 함수 · 상속한 메서드 · super() 도 잇는다', () => {
+    expect(callsOf(g, `${SVC}.place`)).toEqual([`${SVC}._check`, PRICE, 's:src/shop/repo.py#BaseRepo.touch', `${REPO}.save`].sort());
+    expect(callsOf(g, `${REPO}.save`)).toEqual(['s:src/shop/repo.py#BaseRepo.touch']);
+    expect(callsOf(g, `${SVC}.default`)).toEqual([REPO, SVC].sort());
+  });
+
+  it('__init__ 재수출 · 별칭 · import a.b · property · 컴프리헨션을 따라가고, 모르는 값은 import 로 이어진 class 만 추정', () => {
+    expect(callsOf(g, 's:scripts/run.py#job')).toEqual([`${REPO}.purge_all ?`, `${REPO}.save`, `${SVC}.default`, `${SVC}.place`, PRICE].sort());
+  });
+
+  it('target= 으로 넘긴 함수, 최상위에서 부른 함수(파일이 부른다)', () => {
+    expect(callsOf(g, 's:scripts/run.py#main')).toEqual(['s:scripts/run.py#job']);
+    expect(callsOf(g, 'f:scripts/run.py')).toEqual(['s:scripts/run.py#main']);
+  });
+
+  it('import 간선은 이미 부르는 파일이면 뺀다', () => {
+    const imports = g.edges.filter((e) => e.kind === 'import').map((e) => `${e.source}>${e.target}`);
+    expect(imports).toEqual(['f:src/shop/services/__init__.py>f:src/shop/services/orders.py']);
+  });
+});

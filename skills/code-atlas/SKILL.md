@@ -1,6 +1,6 @@
 ---
 name: code-atlas
-description: Draw an interactive map of one or more TypeScript/JavaScript or C/C++ repos — files, functions, call relations, and the HTTP/Socket.io interfaces between frontend and backend. Use when the user asks to visualize, map, diagram or understand the structure, architecture, call flow or FE↔BE interfaces of a codebase, or to find unmatched API calls or socket events.
+description: Draw an interactive map of one or more TypeScript/JavaScript, C/C++ or Python repos — files, functions, call relations, and the HTTP/Socket.io interfaces between frontend and backend. Use when the user asks to visualize, map, diagram or understand the structure, architecture, call flow or FE↔BE interfaces of a codebase, or to find unmatched API calls or socket events.
 ---
 
 # code-atlas
@@ -103,5 +103,5 @@ Every run checks GitHub for the latest commit, so it needs a network connection;
 
 ## Limits to mention when relevant
 
-- TypeScript / JavaScript and C / C++. C / C++ is read by syntax only, so some links are marked as guessed. The Types tab and HTTP / Socket.io interfaces are TypeScript only; HTTP routes come from NestJS decorators.
+- TypeScript / JavaScript, C / C++ and Python. C / C++ and Python are read by syntax only, so some links are marked as guessed. The Types tab and HTTP / Socket.io interfaces are TypeScript only; HTTP routes come from NestJS decorators.
 - Calls through untyped values are not drawn; injected interfaces link to the interface file.

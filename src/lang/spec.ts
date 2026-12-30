@@ -87,6 +87,8 @@ export interface FileUnit {
   /** 적힌 그대로의 include · import · using */
   imports: string[];
   bindings: Map<string, Binding>;
+  /** `from x import *` 의 x */
+  stars: string[];
   /** 파일 최상위 변수 */
   globals: Map<string, Expr | undefined>;
   /** `class Foo;` 처럼 이름만 알린 class */
@@ -109,6 +111,8 @@ export interface Modules {
   imports(rel: string): string[];
   /** 가져온 이름이 가리키는 파일과 이름 */
   binding?(rel: string, name: string): { file: string; name?: string } | undefined;
+  /** 타입을 모르는 값의 메서드를 이름만으로 추정해도 될 만큼 import 로 이어진 파일인지 */
+  related?(from: string, to: string): boolean;
 }
 
 /** 중복 비교 토큰을 만드는 규칙 */
@@ -144,6 +148,8 @@ export interface LanguageSpec {
   separator: string;
   /** false: `f()` 가 같은 class 의 메서드를 뜻하지 않는다 (Python 은 self.f()) */
   implicitSelf?: boolean;
+  /** false: overload 가 없는 언어 (같은 이름이 또 있으면 조건부 정의다) */
+  overloads?: boolean;
   print: PrintRules;
   /** 타입을 모르는 값에 흔히 부르는 표준 메서드. 이름만 보고 잇지 않는다 */
   commonMembers: Set<string>;
@@ -154,7 +160,7 @@ export interface LanguageSpec {
 }
 
 export function emptyUnit(rel: string, broken: boolean): FileUnit {
-  return { rel, classes: [], fns: [], protos: [], calls: [], imports: [], bindings: new Map(), globals: new Map(), forwards: new Set(), namespaces: new Set(), usings: [], broken };
+  return { rel, classes: [], fns: [], protos: [], calls: [], imports: [], bindings: new Map(), stars: [], globals: new Map(), forwards: new Set(), namespaces: new Set(), usings: [], broken };
 }
 
 /** null 이 섞이지 않은 자식 목록 */

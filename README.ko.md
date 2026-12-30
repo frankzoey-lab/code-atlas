@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-TypeScript · JavaScript 와 C · C++ 저장소의 파일, 함수, 호출 관계를 HTML 지도 한 장으로 그립니다. TypeScript 프론트엔드와 백엔드 사이의 HTTP · Socket.io 인터페이스까지 이어서 보여 줍니다.
+TypeScript · JavaScript, C · C++, Python 저장소의 파일, 함수, 호출 관계를 HTML 지도 한 장으로 그립니다. TypeScript 프론트엔드와 백엔드 사이의 HTTP · Socket.io 인터페이스까지 이어서 보여 줍니다.
 
 - **포커스 보기**: 파일이나 함수 하나를 고르면 그것을 부르는 쪽(왼쪽)과 그것이 부르는 쪽(오른쪽)을 1 · 2단계까지 보여 줍니다. repo 를 건너 이어집니다(`useSendMessage → POST /messages → MessagesController.create`).
 - **전체 지도**: 폴더 · 파일 · 함수를 상자로 묶어 기능별 색으로 그립니다.
@@ -77,7 +77,7 @@ npx -y github:frankzoey-lab/code-atlas init --repo ./web --repo git@github.com:a
 - `include` 는 repo 기준 glob 입니다. 먼저 적은 규칙이 이기고, 어디에도 안 맞으면 **기타** 입니다.
 - `group`(선택)을 주면 뷰어 범례에서 그룹 아래로 묶이고, 그룹 체크박스로 한꺼번에 켜고 끕니다. 자기 `color` 가 없는 기능은 그룹 색의 명도 변형을 씁니다.
 - 폴더 색은 안에 든 파일 중 가장 많은 기능을 따릅니다.
-- `languages`(선택)로 읽을 언어를 고릅니다: `["typescript"]`, `["cpp"]`. 적지 않으면 repo 에 있는 지원 언어를 모두 한 지도에 담습니다.
+- `languages`(선택)로 읽을 언어를 고릅니다: `["typescript"]`, `["cpp"]`, `["python"]`. 적지 않으면 repo 에 있는 지원 언어를 모두 한 지도에 담습니다.
 - `tsconfig.json` 이 없으면 `.ts/.tsx/.js/.jsx` 를 기본 설정으로 엽니다.
 
 ### workspace (`atlas.workspace.json`)
@@ -157,7 +157,7 @@ npx -y github:frankzoey-lab/code-atlas atlas/atlas.workspace.json --classify
 
 ## 한계
 
-- C · C++ 는 구문만 읽습니다(tree-sitter). 컴파일러 · 빌드 · `compile_commands.json` 이 필요 없습니다. 호출은 include, 적힌 타입, class 멤버를 따라 잇습니다. 이름만 보고 이었거나 overload 여럿 중 하나를 고른 연결은 *추정* 으로 표시하고, 맞는 정의가 여럿이면 잇지 않고 몇 건인지 알려 줍니다. 매크로는 펼치지 않고, virtual 호출은 선언한 class 로 잇습니다. `third_party` · `vendor` · CMake 결과 폴더는 읽지 않습니다.
+- C · C++ 와 Python 은 구문만 읽습니다(tree-sitter). 컴파일러 · 빌드 · virtualenv · `compile_commands.json` 이 필요 없습니다. 호출은 include 와 import, 적힌 타입, class 멤버를 따라 잇습니다. 이름만 보고 이었거나 overload 여럿 중 하나를 고른 연결은 *추정* 으로 표시하고, 맞는 정의가 여럿이면 잇지 않고 몇 건인지 알려 줍니다. C · C++ 매크로는 펼치지 않고, virtual 호출은 선언한 class 로 잇습니다. `third_party` · `vendor` · CMake 결과 폴더는 읽지 않습니다.
 - 타입 탭과 HTTP · Socket.io 인터페이스는 TypeScript · JavaScript 만 됩니다. HTTP 라우트는 NestJS 데코레이터에서 읽고, `setGlobalPrefix` · URI 버저닝 · Socket.io namespace 는 반영하지 않습니다.
 - 타입으로 풀 수 없는 호출(`any`, 동적 속성 접근)은 그리지 않습니다. 주입받은 필드를 통한 인터페이스 메서드 호출은 구현이 아니라 인터페이스 파일로 잇습니다.
 - 뷰어는 jsDelivr 의 Cytoscape.js 와 Google Fonts 를 받으므로 HTML 을 열 때 인터넷이 필요합니다.

@@ -95,7 +95,7 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
     const fit = argc === undefined ? defs : defs.filter((d) => argc >= d.min && argc <= d.max);
     if (fit.length === 1) return toResolved(fit[0], guesses);
     const pool = fit.length ? fit : defs;
-    if (pool.every((d) => d.file === pool[0].file)) return toResolved(pool[0], [...guesses, 'guess.overload']);
+    if (pool.every((d) => d.file === pool[0].file)) return toResolved(pool[0], spec.overloads === false ? guesses : [...guesses, 'guess.overload']);
     return 'ambiguous';
   }
 
@@ -178,6 +178,8 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
           const globals = units.get(at)?.globals;
           const target = bound?.name ?? expr.name;
           if (globals?.has(target)) return typeOf(globals.get(target), at, []);
+          const dot = expr.name.lastIndexOf('.');
+          if (dot > 0 && !bound) return typeOf({ k: 'member', of: { k: 'name', name: expr.name.slice(0, dot) }, name: expr.name.slice(dot + 1) }, file, scope);
           const cls = findClass(expr.name, file, scope);
           return cls === 'ambiguous' || !cls ? 'unknown' : cls;
         }
@@ -272,7 +274,7 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
     if (on !== 'unknown') return findMethod(on, name, argc) ?? 'external';
     // 타입을 모르는 값: 그 이름의 메서드를 가진 class 가 하나뿐일 때만 (표준 라이브러리에 흔한 이름은 빼고)
     if (spec.commonMembers.has(name)) return 'external';
-    const defs = methodsByName.get(name) ?? [];
+    const defs = (methodsByName.get(name) ?? []).filter((d) => modules.related?.(file, d.file) ?? true);
     if (!defs.length) return 'external';
     if (new Set(defs.map((d) => keyOf(d.scope))).size > 1) return 'ambiguous';
     return pick(defs, argc, ['guess.name']);
