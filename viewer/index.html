@@ -373,7 +373,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       'edge.call': 'Call', 'edge.render': 'JSX render', 'edge.import': 'Import only', 'edge.http': 'HTTP request · handler', 'edge.socket': 'Socket emit · listen', 'edge.guess': 'Guessed link (not settled statically)',
       guessBadge: 'guessed', 'guess.ternary': 'One branch of a ternary URL', 'guess.fallback': 'Took the left side of || / ??',
       'guess.getter': 'Took the last return of a getter with several returns', 'guess.prefix': 'Matched a route by the literal prefix of a segment',
-      'guess.paramToRoute': 'A variable segment matched a literal route segment', 'guess.socketWrapper': 'Socket wrapper recognized by its name only',
+      'guess.paramToRoute': 'A variable segment matched a literal route segment', 'guess.socketWrapper': 'Socket wrapper recognized by its name only', 'guess.name': 'Matched by name only — the one definition with this name in the repo', 'guess.overload': 'One of several overloads',
       all: 'All on', none: 'All off', expand: 'Expand', collapse: 'Collapse', unmatchedTitle: 'Unmatched interfaces ({n})', none2: 'None',
       calls: 'Calls', calledBy: 'Called by', handledBy: 'Handled by', calledFrom: 'Called from', listeners: 'Listeners', emitters: 'Emitters',
       outOfScope: 'Out of scope', jev: 'Jev · confidence {c}', jevTitle: 'Feature picked by TypeSafe Jev, not by a path rule',
@@ -406,7 +406,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       'edge.call': '호출', 'edge.render': 'JSX 렌더', 'edge.import': 'import만 함', 'edge.http': 'HTTP 요청 · 처리', 'edge.socket': '소켓 보내기 · 받기', 'edge.guess': '추정한 연결 (정적으로 하나로 못 정함)',
       guessBadge: '추정', 'guess.ternary': '삼항식 URL 의 한 갈래', 'guess.fallback': '|| · ?? 의 왼쪽을 고름',
       'guess.getter': 'return 이 여러 개인 getter 의 마지막 return 을 고름', 'guess.prefix': '세그먼트의 리터럴 접두로 라우트를 맞춤',
-      'guess.paramToRoute': '변수 세그먼트를 라우트의 리터럴 세그먼트에 맞춤', 'guess.socketWrapper': '이름만 보고 소켓 래퍼로 봄',
+      'guess.paramToRoute': '변수 세그먼트를 라우트의 리터럴 세그먼트에 맞춤', 'guess.socketWrapper': '이름만 보고 소켓 래퍼로 봄', 'guess.name': '이름만 보고 이음 (repo 에 이 이름의 정의가 하나뿐)', 'guess.overload': 'overload 여럿 중 하나를 고름',
       all: '모두 켜기', none: '모두 끄기', expand: '모두 펼치기', collapse: '모두 접기', unmatchedTitle: '짝 없는 인터페이스 ({n})', none2: '없음',
       calls: '부르는 것', calledBy: '불리는 곳', handledBy: '처리하는 곳', calledFrom: '호출하는 곳', listeners: '받는 곳', emitters: '보내는 곳',
       outOfScope: '범위 밖', jev: 'Jev 분류 · 신뢰도 {c}', jevTitle: '경로 규칙이 아니라 TypeSafe Jev 가 고른 기능',
@@ -645,9 +645,9 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
   }
 
   // ---------- 추정 간선 ----------
-  /** 인터페이스 간선의 추정 이유 (`guess.*`). null 이면 확정, 호출 · import 간선은 판단에 넣지 않으므로 undefined */
-  const guessesOf = (e) => (!IFACE_EDGES.has(e.kind) ? undefined : e.guesses?.length ? [...e.guesses] : null);
-  /** 간선을 합칠 때: 인터페이스 간선 중 하나라도 확정이면 확정, 추정끼리면 이유를 모은다 */
+  /** 추정 이유 (`guess.*`). null 이면 확정, import 간선은 판단에 넣지 않으므로 undefined */
+  const guessesOf = (e) => (e.kind === 'import' ? undefined : e.guesses?.length ? [...e.guesses] : null);
+  /** 간선을 합칠 때: 하나라도 확정이면 확정, 추정끼리면 이유를 모은다 */
   const mergeGuesses = (cur, e) => {
     const g = guessesOf(e);
     if (g === undefined) return;
@@ -1515,7 +1515,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     for (const f of featuresUnder.get(id)) if (FX.features.has(f)) return true;
     return false;
   };
-  const kidsOf = (id) => (children.get(id) || []).filter((c) => fxVisible(c) && nodes.get(c).kind !== 'method')
+  const kidsOf = (id) => (children.get(id) || []).filter(fxVisible)
     .sort((a, b) => {
       const na = nodes.get(a), nb = nodes.get(b);
       const rank = (n) => (n.kind === 'dir' || n.kind === 'repo' || n.kind === 'interface' ? 0 : 1);

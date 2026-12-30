@@ -333,7 +333,7 @@ function signatureOf(fn: Node): string | undefined {
 
 const DIRECTIVE = /^\/\/\s*(eslint|@ts-|prettier-ignore|istanbul|tslint|#region|#endregion|biome-ignore)|^\/\/\//;
 /** 주석이 이런 말로 시작할 때만 라이선스로 본다 (본문에 copyright 가 나오는 정상 설명은 남긴다) */
-const LICENSE = /^\s*(\/\*+!?|\/\/)\s*(\*\s*)?(@license|copyright|\(c\)|©|SPDX-License-Identifier)/i;
+export const LICENSE = /^\s*(\/\*+!?|\/\/)\s*(\*\s*)?(@license|copyright|\(c\)|©|SPDX-License-Identifier)/i;
 
 /**
  * 선언 바로 위의 설명 주석. JSDoc 블록이 있으면 마지막 것을, 없으면 선언에 붙어 있는 연속된 `//` 줄만 쓴다.
@@ -358,9 +358,12 @@ function docOf(node: Node): string | undefined {
   for (let i = usable.length - 1; i >= 0 && usable[i].getText().startsWith('//'); i--) lineRun.unshift(usable[i]);
   const picked = jsdoc ? [jsdoc] : lineRun;
   if (!picked.length) return undefined;
-  const text = picked
-    .map((r) => r.getText())
-    .join('\n')
+  return cleanComment(picked.map((r) => r.getText()).join('\n'));
+}
+
+/** 주석 기호를 뗀 글. 비면 undefined */
+export function cleanComment(raw: string): string | undefined {
+  const text = raw
     .split('\n')
     .map((line) => line.replace(/^\s*(\/\*\*?|\*\/|\*|\/\/)\s?/, '').replace(/\*\/\s*$/, '').trimEnd())
     .filter((line, i, all) => line || (i > 0 && all[i - 1]))

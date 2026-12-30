@@ -70,7 +70,7 @@ function identifierToken(node: Node): number {
   return 1_000_000 + (fnv(node.getText()) % 1_000_000_000);
 }
 
-const fnv = (text: string, seed = 2166136261) => {
+export const fnv = (text: string, seed = 2166136261) => {
   let h = seed;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
   return h >>> 0;
@@ -84,11 +84,15 @@ const hashNums = (nums: number[], from: number, len: number, seed = 2166136261) 
 
 /** 본문이 minTokens 보다 작으면 undefined (getter 한 줄 · 단순 위임은 중복으로 보지 않는다) */
 export function fingerprint(id: string, body: Node, minTokens: number): FunctionPrint | undefined {
-  const tokens = normalizedTokens(body);
+  return printOf(id, normalizedTokens(body), body.getText(), minTokens);
+}
+
+/** 정규화 토큰열 → 지문 (언어별 추출기가 함께 쓴다) */
+export function printOf(id: string, tokens: number[], text: string, minTokens: number): FunctionPrint | undefined {
   if (tokens.length < minTokens) return undefined;
   const shingles = new Set<number>();
   for (let i = 0; i + SHINGLE <= tokens.length; i++) shingles.add(hashNums(tokens, i, SHINGLE));
   // 길이 + 서로 다른 두 32bit 해시 — 같은 묶음으로 잘못 묶일 확률을 사실상 없앤다
   const full = `${hashNums(tokens, 0, tokens.length).toString(36)}${hashNums(tokens, 0, tokens.length, 0x9747b28c).toString(36)}`;
-  return { id, tokens: tokens.length, hash: `${tokens.length}:${full}`, shingles, text: body.getText().slice(0, TEXT_LIMIT) };
+  return { id, tokens: tokens.length, hash: `${tokens.length}:${full}`, shingles, text: text.slice(0, TEXT_LIMIT) };
 }

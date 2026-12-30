@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline/promises';
-import { detectLinks, detectRepo, DetectedRepo, repoConfig } from './detect.js';
+import { prepareLanguages } from './lang/index.js';
+import { detectConfig, detectLinks, detectRepo, DetectedRepo, repoConfig } from './detect.js';
 import { ensureRepo, parseRepoSpec } from './fetch-repo.js';
 import { t } from './i18n.js';
 import { JevSettings, WorkspaceConfig, WorkspaceRepo } from './workspace.js';
@@ -64,8 +65,9 @@ export async function runInit(options: InitOptions): Promise<InitResult | undefi
         if (answer) name = uniqueName(answer.replace(/[^\w-]/g, '-'), used);
       }
       used.add(name);
+      await prepareLanguages(path, detectConfig(path));
       const detected = detectRepo(name, path);
-      if (!detected.tsconfig) log(t('init.noTsconfig', { name }));
+      if (!detected.tsconfig && detected.graph.nodes.some((n) => n.kind === 'file' && /\.[jt]sx?$/.test(n.path))) log(t('init.noTsconfig', { name }));
       log(t('init.added', { name, role: t(`role.${detected.role}` as const), path: spec.kind === 'git' ? spec.url : path }));
       const entry: WorkspaceRepo =
         spec.kind === 'git'

@@ -5,6 +5,7 @@ import { loadConfig, ResolvedConfig } from './config.js';
 import { findTypeDuplicates } from './analyze/typeDups.js';
 import { finishAnalysis, FunctionPrint, prefixAnalysis, RepoAnalysis } from './analyze/index.js';
 import { extractRepo } from './extract/index.js';
+import { LanguageStats } from './lang/index.js';
 import { AtlasEdge, AtlasGraph, AtlasNode, Contract, Feature, OTHER_FEATURE, TypeDecl, TypeInfo } from './graph.js';
 import { flatFields } from './analyze/typeDups.js';
 import { HttpCall, RepoInterfaces, Route } from './interface/collect.js';
@@ -88,6 +89,7 @@ export interface ExtractedRepo {
   graph: AtlasGraph;
   interfaces?: RepoInterfaces;
   analysis?: RepoAnalysis;
+  languages: LanguageStats[];
 }
 
 export function buildWorkspaceWithWarnings(ws: WorkspaceConfig): WorkspaceResult {
@@ -104,8 +106,8 @@ export function extractWorkspace(ws: WorkspaceConfig, configs?: Map<string, Reso
     const isBase = (text: string, rel: string) =>
       links.some((l, i) => fileMatchers[i](rel) && l.base.includes(text));
     const config = configs?.get(repo.name) ?? loadConfig(repo.config);
-    const { graph, interfaces, analysis: found } = extractRepo({ repo: repo.path, config, interfaceBase: isBase, analysis });
-    return { name: repo.name, path: repo.path, config, graph, interfaces, analysis: found };
+    const { graph, interfaces, analysis: found, languages } = extractRepo({ repo: repo.path, config, interfaceBase: isBase, analysis });
+    return { name: repo.name, path: repo.path, config, graph, interfaces, analysis: found, languages };
   });
 }
 

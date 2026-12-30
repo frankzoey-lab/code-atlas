@@ -1,0 +1,185 @@
+import type { Node, Tree } from '@vscode/tree-sitter-wasm';
+import type { FunctionPrint } from '../analyze/fingerprint.js';
+
+export type SyntaxNode = Node;
+export type SyntaxTree = Tree;
+
+/**
+ * 값의 타입을 나중에(모든 파일을 읽은 뒤) 풀기 위한 식.
+ * undefined 는 "모르는 값" 이다
+ */
+export type Expr =
+  | { k: 'self' }
+  | { k: 'type'; name: string }
+  /** 지역 변수가 아닌 이름: 필드 · class · 가져온 이름 */
+  | { k: 'name'; name: string }
+  | { k: 'member'; of: Expr | undefined; name: string }
+  | { k: 'call'; call: CallRef };
+
+export interface CallRef {
+  /** plain: f() · A::f(), member: x.f(), new: 생성 */
+  form: 'plain' | 'member' | 'new';
+  name: string;
+  /** `A::b::f()` 의 ['A', 'b'] */
+  path?: string[];
+  /** member: 점 앞의 값 */
+  on?: Expr;
+  /** 인자 수. 펼침(...)이 있으면 undefined */
+  argc?: number;
+}
+
+export interface CallSite extends CallRef {
+  /** 호출한 함수 · class. 없으면 파일 */
+  from?: FnDecl | ClassDecl;
+}
+
+interface Decl {
+  name: string;
+  /** 바깥 namespace · class 이름 (Python 은 class 만) */
+  scope: string[];
+  file: string;
+  line: number;
+  doc?: string;
+  /** 노드 id (driver 가 채운다) */
+  id?: string;
+}
+
+export interface ClassDecl extends Decl {
+  bases: string[];
+  fields: Map<string, Expr | undefined>;
+  /** 선언만 있는 메서드(순수 가상 · 헤더 선언) → 반환 타입 */
+  protos: Map<string, string | undefined>;
+}
+
+export interface FnDecl extends Decl {
+  /** 화면에 보일 이름 (class 밖에 정의한 메서드는 `Foo::run`) */
+  label: string;
+  /** class 본문 안에 정의했으면 그 class */
+  owner?: ClassDecl;
+  min: number;
+  max: number;
+  returns?: string;
+  /** 이 파일(과 이 파일을 include 한 곳)에서만 보인다 (static · 익명 namespace) */
+  local?: boolean;
+  signature?: string;
+  /** 중복 비교용 지문 (id 는 driver 가 채운다) */
+  print?: FunctionPrint;
+}
+
+/** 본문 없는 함수 선언 */
+export interface FnProto {
+  name: string;
+  scope: string[];
+}
+
+/** 이 파일에서 쓰는 이름 → 다른 모듈(의 이름). name 이 없으면 모듈 자체 */
+export interface Binding {
+  module: string;
+  name?: string;
+}
+
+export interface FileUnit {
+  rel: string;
+  classes: ClassDecl[];
+  fns: FnDecl[];
+  protos: FnProto[];
+  calls: CallSite[];
+  /** 적힌 그대로의 include · import · using */
+  imports: string[];
+  bindings: Map<string, Binding>;
+  /** 파일 최상위 변수 */
+  globals: Map<string, Expr | undefined>;
+  /** `class Foo;` 처럼 이름만 알린 class */
+  forwards: Set<string>;
+  /** 이 파일이 여는 namespace (`a::b`) */
+  namespaces: Set<string>;
+  /** `using namespace a::b;` */
+  usings: string[];
+  /** 문법을 다 읽지 못했다 */
+  broken: boolean;
+}
+
+export type Reach = 'yes' | 'maybe' | 'no';
+
+/** 모든 파일을 읽은 뒤 파일 사이 관계를 답한다 */
+export interface Modules {
+  /** from 파일에서 to 파일에 선언한 이름이 보이는지 */
+  reach(from: string, to: string, what: 'class' | 'fn'): Reach;
+  /** import 한 파일 (파일 간선 · import 순환) */
+  imports(rel: string): string[];
+  /** 가져온 이름이 가리키는 파일과 이름 */
+  binding?(rel: string, name: string): { file: string; name?: string } | undefined;
+}
+
+/** 중복 비교 토큰을 만드는 규칙 */
+export interface PrintRules {
+  /** 건너뛸 노드 (주석 · 타입 표기) */
+  skip: Set<string>;
+  literal: Set<string>;
+  identifier: Set<string>;
+  /** 이름을 남기는 자리 (부르는 함수 · 속성) */
+  keepsName(type: string, parentType: string, fieldName: string | null): boolean;
+}
+
+export interface ReadContext {
+  rel: string;
+  source: string;
+  /** 함수 노드의 지문 (비교하기에 작으면 없다) */
+  print(node: SyntaxNode): FunctionPrint | undefined;
+  /** 소스 조각을 따로 파싱한다. 다 쓰면 tree.delete() */
+  parse(source: string): SyntaxTree;
+  /** row(0부터) 위에 붙은 설명 주석 */
+  docAbove(row: number): string | undefined;
+}
+
+export interface LanguageSpec {
+  id: string;
+  label: string;
+  /** @vscode/tree-sitter-wasm/wasm/tree-sitter-<grammar>.wasm */
+  grammar: string;
+  extensions: string[];
+  /** 이 언어 파일에만 적용하는 기본 제외 경로 */
+  exclude: string[];
+  /** id · 이름에 쓰는 구분자 */
+  separator: string;
+  /** false: `f()` 가 같은 class 의 메서드를 뜻하지 않는다 (Python 은 self.f()) */
+  implicitSelf?: boolean;
+  print: PrintRules;
+  /** 타입을 모르는 값에 흔히 부르는 표준 메서드. 이름만 보고 잇지 않는다 */
+  commonMembers: Set<string>;
+  /** 파싱 전에 손볼 것 (길이는 그대로여야 한다) */
+  prepare?(source: string): string;
+  read(root: SyntaxNode, ctx: ReadContext): FileUnit;
+  modules(units: Map<string, FileUnit>): Modules;
+}
+
+export function emptyUnit(rel: string, broken: boolean): FileUnit {
+  return { rel, classes: [], fns: [], protos: [], calls: [], imports: [], bindings: new Map(), globals: new Map(), forwards: new Set(), namespaces: new Set(), usings: [], broken };
+}
+
+/** null 이 섞이지 않은 자식 목록 */
+export const kids = (node: SyntaxNode): SyntaxNode[] => node.namedChildren.filter((c): c is SyntaxNode => !!c && c.type !== 'comment');
+
+/**
+ * 파일 · namespace 처럼 자식이 많은 노드를 하나씩 훑는다. namedChildren 은 읽은 노드를 부모에 모두 붙잡아 두어
+ * 큰 파일에서 메모리가 수 GB 로 는다
+ */
+export function* eachKid(node: SyntaxNode): Generator<SyntaxNode> {
+  const cursor = node.walk();
+  try {
+    if (!cursor.gotoFirstChild()) return;
+    do {
+      if (cursor.nodeIsNamed && cursor.nodeType !== 'comment') yield cursor.currentNode;
+    } while (cursor.gotoNextSibling());
+  } finally {
+    cursor.delete();
+  }
+}
+
+export const field = (node: SyntaxNode, name: string): SyntaxNode | undefined => node.childForFieldName(name) ?? undefined;
+
+const SIGNATURE_MAX = 160;
+export function clipSignature(text: string): string {
+  const one = text.replace(/\s+/g, ' ');
+  return one.length > SIGNATURE_MAX ? `${one.slice(0, SIGNATURE_MAX)}…` : one;
+}

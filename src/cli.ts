@@ -9,6 +9,7 @@ import { loadConfig, ResolvedConfig } from './config.js';
 import { finishAnalysis, FunctionPrint } from './analyze/index.js';
 import { verifyDuplicates } from './analyze/verify.js';
 import { extractRepo } from './extract/index.js';
+import { LanguageStats, prepareLanguages } from './lang/index.js';
 import { ensureRepo } from './fetch-repo.js';
 import { findTsconfig } from './extract/project.js';
 import { AtlasGraph } from './graph.js';
@@ -143,6 +144,7 @@ async function buildRepo(repo: string, out: string): Promise<AtlasGraph> {
   const started = Date.now();
   const config = loadConfig(values.config);
   blockDrafts([[values.config, config]]);
+  await prepareLanguages(repo, config);
   const found = extractRepo({ repo, config, scope: normalizeScope(values.scope), externals: values.externals, analysis: !values['no-analysis'] });
   const graph = found.graph;
   if (found.analysis) {
@@ -156,8 +158,17 @@ async function buildRepo(repo: string, out: string): Promise<AtlasGraph> {
   else if (!graph.meta.scope) reportFeatures(graph, config, repo);
   await classify(graph, config, repo, out);
   console.error(t('cli.extracted', { files, symbols, edges, secs: secs(started) }));
+  reportLanguages(found.languages);
   await reportAnalysis(graph, found.analysis?.prints ?? [], [config], out);
   return graph;
+}
+
+/** 구문만 보고 이은 언어는 얼마나 이었는지 함께 알린다 */
+function reportLanguages(stats: LanguageStats[], suffix = '') {
+  for (const { skipped, ...s } of stats) {
+    console.error(t('cli.language', { ...s, label: `${s.label}${suffix}` }));
+    if (skipped.length) console.error(t('cli.warning', { text: t('warn.tooLarge', { files: skipped.join(', ') }) }));
+  }
 }
 
 async function buildWorkspace(file: string, out: string): Promise<AtlasGraph> {
@@ -173,6 +184,7 @@ async function buildWorkspace(file: string, out: string): Promise<AtlasGraph> {
       repo.path = ensureRepo(repo.source.git, repo.source.branch, (line) => console.error(line));
     }
   }
+  for (const repo of ws.repos) await prepareLanguages(repo.path, configs.get(repo.name)!);
   const repos = extractWorkspace(ws, configs, !values['no-analysis']);
   for (const r of repos) {
     if (!r.graph.meta.files) console.error(t('cli.warning', { text: t('warn.noFiles', { repo: r.name, tsconfig: r.config.explicitTsconfig ? r.config.tsconfig : findTsconfig(r.path) ?? '-' }) }));
@@ -189,6 +201,7 @@ async function buildWorkspace(file: string, out: string): Promise<AtlasGraph> {
       ifaces: ifaces.length, unmatched: unmatched.length, secs: secs(started),
     }),
   );
+  for (const r of repos) reportLanguages(r.languages, ` (${r.name})`);
   for (const n of unmatched) console.error(t('cli.unmatched', { name: n.name, note: (n.notes ?? []).map((m) => tm(m)).join(' · ') }));
   const contracts = graph.types?.contracts ?? [];
   if (contracts.length) {

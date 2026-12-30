@@ -36,10 +36,13 @@ const MIN_FILES = 3;
 
 export { findTsconfig };
 
+/** 설정이 없는 repo 를 처음 열 때 쓰는 설정 */
+export const detectConfig = (path: string) => resolveConfig({ tsconfig: findTsconfig(path) ?? 'tsconfig.json', exclude: DEFAULT_EXCLUDE });
+
 /** repo 하나를 열어 역할 · 인터페이스 · 기능 규칙 초안을 만든다 */
 export function detectRepo(name: string, path: string): DetectedRepo {
   const tsconfig = findTsconfig(path);
-  const config = resolveConfig({ tsconfig: tsconfig ?? 'tsconfig.json', exclude: DEFAULT_EXCLUDE });
+  const config = detectConfig(path);
   // process.env.X 로 시작하는 URL 은 항상 base 로 잡히므로, 감지 단계에서는 다른 식을 base 로 보지 않는다
   const { graph, interfaces } = extractRepo({ repo: path, config, interfaceBase: () => false, analysis: false });
   const ifaces = interfaces ?? { calls: [], routes: [], sockets: [], warnings: [] };

@@ -8,6 +8,7 @@ import { collectEdges } from './calls.js';
 import { findTsconfig, loadProject, relPathOf } from './project.js';
 import { collectSymbols, dirId, fileId, newSymbolIndex, resolvePending } from './symbols.js';
 import { resolveTypes } from './types.js';
+import { extractLanguages, LanguageStats } from '../lang/index.js';
 
 export interface ExtractOptions {
   repo: string;
@@ -37,11 +38,14 @@ export function extractRepo({ repo, config, scope, externals, interfaceBase, ana
   graph: AtlasGraph;
   interfaces?: RepoInterfaces;
   analysis?: RepoAnalysis;
+  /** TypeScript 말고 읽은 언어별 결과 */
+  languages: LanguageStats[];
 } {
   // 설정에 적지 않았으면 tsconfig.json → tsconfig.app.json … 순으로 찾는다
-  const project = loadProject(repo, config.explicitTsconfig ? config.tsconfig : findTsconfig(repo) ?? config.tsconfig);
-  const files = project
-    .getSourceFiles()
+  const sources = config.usesLanguage('typescript')
+    ? loadProject(repo, config.explicitTsconfig ? config.tsconfig : findTsconfig(repo) ?? config.tsconfig).getSourceFiles()
+    : [];
+  const files = sources
     .map((sf) => ({ sf, rel: relPathOf(repo, sf) }))
     .filter(({ rel }) => !rel.startsWith('..') && !config.isExcluded(rel));
 
@@ -90,12 +94,15 @@ export function extractRepo({ repo, config, scope, externals, interfaceBase, ana
 
   const interfaces = interfaceBase ? collectInterfaces(files, index, interfaceBase) : undefined;
 
-  let edges = dropImportsCoveredByCalls([...counts.values()], all);
+  const other = extractLanguages(repo, config);
+  for (const node of other.nodes) all.set(node.id, node.kind === 'file' ? { ...node, parent: parentDir(node.path) } : node);
+
+  let edges = [...dropImportsCoveredByCalls([...counts.values()], all), ...other.edges];
   // 함수 본문은 ts-morph 프로젝트가 살아 있는 여기서만 읽을 수 있다
-  let found = analysis ? analyzeRepo(files, index, all, edges, config.analysis) : undefined;
+  let found = analysis ? analyzeRepo(files, index, all, edges, config.analysis, other) : undefined;
 
   // 디렉터리 노드
-  for (const { rel } of files) {
+  for (const { path: rel } of [...all.values()].filter((n) => n.kind === 'file')) {
     for (let dir = parentDirPath(rel); dir; dir = parentDirPath(dir)) {
       const id = dirId(dir);
       if (all.has(id)) break;
@@ -170,7 +177,7 @@ export function extractRepo({ repo, config, scope, externals, interfaceBase, ana
     nodes,
     edges,
   };
-  return { graph, interfaces, analysis: found };
+  return { graph, interfaces, analysis: found, languages: other.stats };
 }
 
 /** 같은 파일 안 어딘가에서 이미 호출 · 렌더하는 대상이면 import 간선은 중복이라 뺀다 */

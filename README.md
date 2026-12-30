@@ -2,7 +2,7 @@
 
 [한국어](README.ko.md)
 
-Draw the files, functions and call relations of TypeScript / JavaScript repos as one interactive HTML map — including the HTTP and Socket.io interfaces between a frontend and a backend.
+Draw the files, functions and call relations of TypeScript / JavaScript and C / C++ repos as one interactive HTML map — including the HTTP and Socket.io interfaces between a TypeScript frontend and backend.
 
 - **Focus view**: pick a file or function and see who calls it (left) and what it calls (right), one or two hops out, across repos (`useSendMessage → POST /messages → MessagesController.create`).
 - **Full map**: every folder, file and function in boxes, colored by feature.
@@ -77,6 +77,7 @@ npx -y github:frankzoey-lab/code-atlas init --repo ./web --repo git@github.com:a
 - `include` globs are relative to the repo. The first matching rule wins; files that match nothing are **Other**.
 - `group` (optional) puts features under a group in the viewer's legend, where a group checkbox turns all of them on or off. A feature without its own `color` gets a shade of its group's color.
 - Folders take the color of most of their files.
+- `languages` (optional) limits what is read: `["typescript"]`, `["cpp"]`. By default every supported language found in the repo goes into one map.
 - Without a `tsconfig.json`, every `.ts/.tsx/.js/.jsx` file is opened with default options.
 
 ### Workspace (`atlas.workspace.json`)
@@ -156,7 +157,8 @@ Every build adds an **Analysis** tab:
 
 ## Limits
 
-- TypeScript / JavaScript only. HTTP routes are read from NestJS decorators; `setGlobalPrefix`, URI versioning and Socket.io namespaces are not applied.
+- C / C++ is read by syntax only (tree-sitter), so no compiler, build or `compile_commands.json` is needed. Calls are linked through includes, declared types and class members. A link that rests on the name alone, or on one of several overloads, is marked *guessed*; when several definitions fit, nothing is drawn and the build prints how many were skipped. Macros are not expanded, virtual calls link to the declared class, and `third_party`, `vendor` and CMake output folders are skipped.
+- The Types tab, HTTP and Socket.io interfaces cover TypeScript / JavaScript only. HTTP routes are read from NestJS decorators; `setGlobalPrefix`, URI versioning and Socket.io namespaces are not applied.
 - Calls through values the type checker cannot resolve (`any`, dynamic property access) are not drawn. Interface methods reached through injected fields link to the interface's file, not to the implementation.
 - The viewer loads Cytoscape.js from jsDelivr and fonts from Google Fonts, so opening the HTML needs a network connection.
 
