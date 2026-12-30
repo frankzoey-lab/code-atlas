@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { Dirent, readdirSync, readFileSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import picomatch from 'picomatch';
 import { FunctionPrint, fnv, printOf } from '../analyze/fingerprint.js';
@@ -26,7 +26,7 @@ export interface LanguageStats {
   ambiguous: number;
   /** 문법을 다 읽지 못한 파일 */
   broken: number;
-  /** 너무 커서 읽지 않은 파일 */
+  /** 너무 크거나 읽다가 실패해서 뺀 파일 */
   skipped: string[];
 }
 
@@ -37,6 +37,8 @@ export interface LanguageResult {
   /** 파일 → 파일 import (순환 찾기) */
   imports: [string, string][];
   stats: LanguageStats[];
+  /** 권한이 없어 읽지 못한 폴더 */
+  unreadable: string[];
 }
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '__pycache__', '.venv', 'venv', 'site-packages', 'PackageCache']);
@@ -44,7 +46,7 @@ const SKIP_DIRS = new Set(['node_modules', '.git', '__pycache__', '.venv', 'venv
 const MAX_BYTES = 32_000_000;
 
 /** 언어별 파일 (저장소 기준 경로). 설정의 languages · exclude 를 따른다 */
-export function findLanguageFiles(repo: string, config: ResolvedConfig): { spec: LanguageSpec; files: string[] }[] {
+export function findLanguageFiles(repo: string, config: ResolvedConfig, unreadable: string[] = []): { spec: LanguageSpec; files: string[] }[] {
   const specs = LANGUAGES.filter((s) => config.usesLanguage(s.id));
   const byExt = new Map(specs.flatMap((s) => s.extensions.map((e): [string, LanguageSpec] => [e, s])));
   const excluded = new Map(specs.map((s) => [s, picomatch(s.exclude, { dot: true })]));
@@ -52,10 +54,18 @@ export function findLanguageFiles(repo: string, config: ResolvedConfig): { spec:
   if (!specs.length) return [];
   const root = resolve(repo);
   const visit = (dir: string) => {
-    for (const e of readdirSync(join(root, dir), { withFileTypes: true })) {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(join(root, dir), { withFileTypes: true });
+    } catch {
+      unreadable.push(dir || '.');
+      return;
+    }
+    for (const e of entries) {
       const rel = dir ? `${dir}/${e.name}` : e.name;
       if (e.isDirectory()) {
-        if (!SKIP_DIRS.has(e.name) && !e.name.startsWith('.')) visit(rel);
+        // `data/**` 로 뺀 폴더는 들어가지도 않는다
+        if (!SKIP_DIRS.has(e.name) && !e.name.startsWith('.') && !config.isExcluded(`${rel}/_`)) visit(rel);
         continue;
       }
       const spec = e.isFile() ? byExt.get(extname(e.name).slice(1).toLowerCase()) : undefined;
@@ -81,17 +91,26 @@ function tokensOf(root: SyntaxNode, rules: PrintRules, seed: number): number[] {
     return h;
   };
   const cursor = root.walk();
-  const walk = (parent: string) => {
+  // 깊은 식에서도 stack 이 넘치지 않게 재귀 없이 돈다
+  const parents: string[] = [];
+  for (let more = true; more;) {
     const type = cursor.nodeType;
-    if (rules.skip.has(type) || type === ';' || type === ',' || type === ':') return;
-    if (rules.literal.has(type)) { out.push(token('literal')); return; }
-    if (rules.identifier.has(type)) { out.push(token(rules.keepsName(type, parent, cursor.currentFieldName) ? `=${cursor.nodeText}` : 'identifier')); return; }
-    out.push(token(type));
-    if (!cursor.gotoFirstChild()) return;
-    do walk(type); while (cursor.gotoNextSibling());
-    cursor.gotoParent();
-  };
-  walk('');
+    let inside = false;
+    if (rules.skip.has(type) || type === ';' || type === ',' || type === ':') { /* 표기만 다른 것 */ }
+    else if (rules.literal.has(type)) out.push(token('literal'));
+    else if (rules.identifier.has(type)) out.push(token(rules.keepsName(type, parents.at(-1) ?? '', cursor.currentFieldName) ? `=${cursor.nodeText}` : 'identifier'));
+    else {
+      out.push(token(type));
+      inside = cursor.gotoFirstChild();
+      if (inside) parents.push(type);
+    }
+    while (!inside) {
+      if (!parents.length) { more = false; break; }
+      if (cursor.gotoNextSibling()) break;
+      cursor.gotoParent();
+      parents.pop();
+    }
+  }
   cursor.delete();
   return out;
 }
@@ -115,10 +134,26 @@ function docAbove(lines: string[], row: number): string | undefined {
 }
 
 /** 한 repo 에서 TypeScript 말고 다른 언어 파일을 모두 읽어 노드 · 간선으로 만든다 */
-export function extractLanguages(repo: string, config: ResolvedConfig): LanguageResult {
-  const result: LanguageResult = { nodes: [], edges: [], prints: [], imports: [], stats: [] };
-  for (const { spec, files } of findLanguageFiles(repo, config)) extractOne(spec, files, repo, config, result);
+export function extractLanguages(repo: string, config: ResolvedConfig, analysis = true): LanguageResult {
+  const result: LanguageResult = { nodes: [], edges: [], prints: [], imports: [], stats: [], unreadable: [] };
+  for (const { spec, files } of findLanguageFiles(repo, config, result.unreadable)) extractOne(spec, files, repo, config, analysis, result);
   return result;
+}
+
+function readUnit(spec: LanguageSpec, rel: string, original: string, minTokens: number, seed: number): FileUnit {
+  const source = spec.prepare?.(original) ?? original;
+  const lines = original.split(/\r?\n/);
+  const tree = parse(spec, source);
+  try {
+    return spec.read(tree.rootNode, {
+      rel, source,
+      parse: (part) => parse(spec, part),
+      docAbove: (row) => docAbove(lines, row),
+      print: (node) => (minTokens === Infinity ? undefined : printOf('', tokensOf(node, spec.print, seed), node.text, minTokens)),
+    });
+  } finally {
+    tree.delete();
+  }
 }
 
 /** 바깥 이름이 namespace 가 아니라 class 인지: 생성자 · 소멸자이거나 `Foo *this` 를 받는다 */
@@ -127,25 +162,20 @@ function looksLikeMethod(f: FnDecl): boolean {
   return f.name === cls || f.name === `~${cls}` || new RegExp(`\\b${cls.replace(/\W/g, '\\$&')}\\s*\\*\\s*this\\b`).test(f.signature ?? '');
 }
 
-function extractOne(spec: LanguageSpec, files: string[], repo: string, config: ResolvedConfig, result: LanguageResult) {
+function extractOne(spec: LanguageSpec, files: string[], repo: string, config: ResolvedConfig, analysis: boolean, result: LanguageResult) {
   const { minTokens } = config.analysis;
   const seed = fnv(spec.id);
   const units = new Map<string, FileUnit>();
   const skipped: string[] = [];
   for (const rel of files) {
-    const bytes = readFileSync(join(repo, rel));
-    if (bytes.length > MAX_BYTES) { skipped.push(rel); continue; }
-    const original = bytes.toString('utf8');
-    const source = spec.prepare?.(original) ?? original;
-    const lines = original.split(/\r?\n/);
-    const tree = parse(spec, source);
-    units.set(rel, spec.read(tree.rootNode, {
-      rel, source,
-      parse: (part) => parse(spec, part),
-      docAbove: (row) => docAbove(lines, row),
-      print: (node) => printOf('', tokensOf(node, spec.print, seed), node.text, minTokens),
-    }));
-    tree.delete();
+    try {
+      const bytes = readFileSync(join(repo, rel));
+      if (bytes.length <= MAX_BYTES) units.set(rel, readUnit(spec, rel, bytes.toString('utf8'), analysis ? minTokens : Infinity, seed));
+      else skipped.push(rel);
+    } catch {
+      // 파일 하나(권한 · 지나치게 깊은 생성 코드) 때문에 지도 전체를 잃지 않는다. 뺀 파일은 알린다
+      skipped.push(rel);
+    }
   }
 
   const ids = new Set<string>();
@@ -207,7 +237,7 @@ function extractOne(spec: LanguageSpec, files: string[], repo: string, config: R
       }
     }
   }
-  result.edges.push(...edges.values());
+  for (const edge of edges.values()) result.edges.push(edge);
   for (const rel of units.keys()) for (const to of modules.imports(rel)) {
     result.imports.push([fileId(rel), fileId(to)]);
     // 이미 부르는 파일이면 import 간선은 중복이다

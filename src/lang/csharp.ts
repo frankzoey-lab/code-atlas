@@ -1,16 +1,17 @@
-import { CallRef, ClassDecl, clipSignature, eachKid, emptyUnit, Expr, field, FileUnit, FnDecl, kids, LanguageSpec, Modules, ReadContext, SyntaxNode } from './spec.js';
+import { CallRef, ClassDecl, clipSignature, eachKid, emptyUnit, Expr, field, FileUnit, FnDecl, kids, LanguageSpec, Locals, Modules, operands, ReadContext, SyntaxNode } from './spec.js';
 
 interface Ctx {
   scope: string[];
   cls?: ClassDecl;
   fn?: FnDecl;
-  locals?: Map<string, Expr | undefined>;
+  locals?: Locals;
 }
 
 /** 안의 타입이 곧 그 값의 타입인 표기 (await · .Value 로 꺼낸다) */
 const WRAPPERS = new Set(['Task', 'ValueTask', 'Nullable', 'Lazy', 'UniTask', 'Awaitable']);
 const COLLECTIONS = new Set(['List', 'IList', 'IReadOnlyList', 'IEnumerable', 'IAsyncEnumerable', 'ICollection', 'IReadOnlyCollection', 'HashSet', 'ISet', 'Queue', 'Stack', 'LinkedList', 'SortedSet',
   'Dictionary', 'IDictionary', 'IReadOnlyDictionary', 'SortedDictionary', 'ConcurrentDictionary', 'ConcurrentQueue', 'ConcurrentBag', 'Collection', 'ObservableCollection', 'ImmutableArray', 'ImmutableList', 'Span', 'ReadOnlySpan']);
+const BLOCK = /^(block|for_statement|using_statement|catch_clause|switch_section)$/;
 const TYPES = /^(class|struct|interface|record|record_struct)_declaration$/;
 
 /** 타입 노드 → class 이름 하나. 컬렉션은 `원소[]` */
@@ -115,7 +116,7 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
       case 'invocation_expression': {
         const call = callRef(node, ctx);
         const fallback = typeArgOf(node);
-        return call && { k: 'call', call, ...(fallback && !generics.includes(fallback) ? { fallback } : {}) };
+        return call && { k: 'call', call, ...(fallback && !generics.includes(fallback) ? { fallback: { k: 'type' as const, name: fallback } } : {}) };
       }
       default: return undefined;
     }
@@ -187,7 +188,7 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
         signature: clipSignature(`${params?.text ?? '()'}${returns ? `: ${returns.text}` : ''}`), print: rc.print(node),
       };
       unit.fns.push(fn);
-      inner = { ...ctx, fn, locals: new Map() };
+      inner = { ...ctx, fn, locals: new Locals() };
     }
     if (params) {
       for (const p of list) inner.locals!.set(field(p, 'name')!.text, typed(field(p, 'type')));
@@ -228,7 +229,7 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
       case 'property_declaration': implicitNew(field(node, 'type'), field(node, 'value'), ctx); break;
       case 'accessor_declaration': {
         // set 의 value
-        const inner = ctx.locals ? ctx : { ...ctx, locals: new Map<string, Expr | undefined>() };
+        const inner = ctx.locals ? ctx : { ...ctx, locals: new Locals() };
         for (const c of kids(node)) walk(c, inner);
         return;
       }
@@ -245,15 +246,21 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
         const right = field(node, 'right');
         const type = field(node, 'type');
         const of = exprOf(right, ctx);
-        local(field(node, 'left'), type?.type === 'implicit_type' ? of && { k: 'item', of } : typed(type), ctx);
-        break;
+        if (right) walk(right, ctx);
+        const inner = { ...ctx, locals: new Locals(ctx.locals) };
+        local(field(node, 'left'), type?.type === 'implicit_type' ? of && { k: 'item', of } : typed(type), inner);
+        walk(field(node, 'body')!, inner);
+        return;
       }
       case 'declaration_pattern': case 'declaration_expression': case 'catch_declaration': local(field(node, 'name'), typed(field(node, 'type')), ctx); break;
       case 'lambda_expression': {
         const params = field(node, 'parameters');
-        if (params) for (const p of params.type === 'parameter_list' ? kids(params) : [params]) local(field(p, 'name') ?? p, typed(field(p, 'type')), ctx);
-        break;
+        const inner = { ...ctx, locals: new Locals(ctx.locals) };
+        if (params) for (const p of params.type === 'parameter_list' ? kids(params) : [params]) local(field(p, 'name') ?? p, typed(field(p, 'type')), inner);
+        walk(field(node, 'body')!, inner);
+        return;
       }
+      case 'binary_expression': for (const c of operands(node)) walk(c, ctx); return;
       case 'invocation_expression': emit(callRef(node, ctx), ctx); break;
       case 'object_creation_expression': {
         const name = typeName(field(node, 'type'));
@@ -270,7 +277,9 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
         break;
       }
     }
-    for (const c of kids(node)) walk(c, ctx);
+    // 블록 · 반복문 안에서 만든 변수는 그 안에서만 산다
+    const inside = ctx.locals && BLOCK.test(node.type) ? { ...ctx, locals: new Locals(ctx.locals) } : ctx;
+    for (const c of kids(node)) walk(c, inside);
   }
 
   let ctx: Ctx = { scope: [] };

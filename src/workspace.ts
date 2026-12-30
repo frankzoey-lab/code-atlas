@@ -90,6 +90,7 @@ export interface ExtractedRepo {
   interfaces?: RepoInterfaces;
   analysis?: RepoAnalysis;
   languages: LanguageStats[];
+  unreadable: string[];
 }
 
 export function buildWorkspaceWithWarnings(ws: WorkspaceConfig): WorkspaceResult {
@@ -106,8 +107,8 @@ export function extractWorkspace(ws: WorkspaceConfig, configs?: Map<string, Reso
     const isBase = (text: string, rel: string) =>
       links.some((l, i) => fileMatchers[i](rel) && l.base.includes(text));
     const config = configs?.get(repo.name) ?? loadConfig(repo.config);
-    const { graph, interfaces, analysis: found, languages } = extractRepo({ repo: repo.path, config, interfaceBase: isBase, analysis });
-    return { name: repo.name, path: repo.path, config, graph, interfaces, analysis: found, languages };
+    const { graph, interfaces, analysis: found, languages, unreadable } = extractRepo({ repo: repo.path, config, interfaceBase: isBase, analysis });
+    return { name: repo.name, path: repo.path, config, graph, interfaces, analysis: found, languages, unreadable };
   });
 }
 

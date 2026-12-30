@@ -40,6 +40,8 @@ export function extractRepo({ repo, config, scope, externals, interfaceBase, ana
   analysis?: RepoAnalysis;
   /** TypeScript 말고 읽은 언어별 결과 */
   languages: LanguageStats[];
+  /** 권한이 없어 읽지 못한 폴더 */
+  unreadable: string[];
 } {
   // 설정에 적지 않았으면 tsconfig.json → tsconfig.app.json … 순으로 찾는다
   const sources = config.usesLanguage('typescript')
@@ -94,7 +96,7 @@ export function extractRepo({ repo, config, scope, externals, interfaceBase, ana
 
   const interfaces = interfaceBase ? collectInterfaces(files, index, interfaceBase) : undefined;
 
-  const other = extractLanguages(repo, config);
+  const other = extractLanguages(repo, config, analysis);
   for (const node of other.nodes) all.set(node.id, node.kind === 'file' ? { ...node, parent: parentDir(node.path) } : node);
 
   let edges = [...dropImportsCoveredByCalls([...counts.values()], all), ...other.edges];
@@ -177,7 +179,7 @@ export function extractRepo({ repo, config, scope, externals, interfaceBase, ana
     nodes,
     edges,
   };
-  return { graph, interfaces, analysis: found, languages: other.stats };
+  return { graph, interfaces, analysis: found, languages: other.stats, unreadable: other.unreadable };
 }
 
 /** 같은 파일 안 어딘가에서 이미 호출 · 렌더하는 대상이면 import 간선은 중복이라 뺀다 */

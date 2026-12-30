@@ -157,7 +157,7 @@ Every build adds an **Analysis** tab:
 
 ## Limits
 
-- C / C++, Python and C# are read by syntax only (tree-sitter), so no compiler, build, virtualenv or `compile_commands.json` is needed. Calls are linked through includes and imports, written types and class members. A link that rests on the name alone, or on one of several overloads, is marked *guessed*; when several definitions fit, nothing is drawn and the build prints how many were skipped. C / C++ macros are not expanded, virtual calls link to the declared class, and `third_party`, `vendor` and CMake output folders are skipped.
+- C / C++, Python and C# are read by syntax only (tree-sitter), so no compiler, build, virtualenv or `compile_commands.json` is needed. Calls are linked through includes and imports, written types and class members. A link that rests on the name alone, or on one of several overloads, is marked *guessed*; when several definitions fit, nothing is drawn and the build prints how many were skipped. C / C++ macros are not expanded, virtual calls link to the declared class, and `third_party`, `vendor` and CMake output folders are skipped, and so are symbolic links.
 - The Types tab, HTTP and Socket.io interfaces cover TypeScript / JavaScript only. HTTP routes are read from NestJS decorators; `setGlobalPrefix`, URI versioning and Socket.io namespaces are not applied.
 - Calls through values the type checker cannot resolve (`any`, dynamic property access) are not drawn. Interface methods reached through injected fields link to the interface's file, not to the implementation.
 - The viewer loads Cytoscape.js from jsDelivr and fonts from Google Fonts, so opening the HTML needs a network connection.

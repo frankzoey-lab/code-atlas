@@ -1,12 +1,12 @@
 import { posix } from 'node:path';
 import { cleanComment } from '../extract/symbols.js';
-import { CallRef, ClassDecl, clipSignature, eachKid, emptyUnit, Expr, field, FileUnit, FnDecl, kids, LanguageSpec, Modules, ReadContext, SyntaxNode } from './spec.js';
+import { CallRef, ClassDecl, clipSignature, eachKid, emptyUnit, Expr, field, FileUnit, FnDecl, kids, LanguageSpec, Locals, Modules, operands, ReadContext, SyntaxNode } from './spec.js';
 
 interface Ctx {
   scope: string[];
   cls?: ClassDecl;
   fn?: FnDecl;
-  locals?: Map<string, Expr | undefined>;
+  locals?: Locals;
 }
 
 /** 안의 타입이 곧 그 값의 타입인 표기 */
@@ -142,7 +142,7 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
       };
       unit.fns.push(fn);
       if (ctx.cls && decorators.some((d) => /(^|\.)(cached_)?property$/.test(d))) ctx.cls.fields.set(name, typed(ret));
-      inner = { ...ctx, fn, locals: new Map() };
+      inner = { ...ctx, fn, locals: new Locals() };
     }
     const list = params ? kids(params) : [];
     list.forEach((p, i) => {
@@ -236,6 +236,7 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
         return;
       }
       case 'type': return;
+      case 'binary_operator': case 'boolean_operator': for (const c of operands(node)) walk(c, ctx); return;
     }
     for (const c of kids(node)) walk(c, ctx);
   }

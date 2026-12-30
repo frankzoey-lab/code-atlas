@@ -647,11 +647,18 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
   // ---------- 추정 간선 ----------
   /** 추정 이유 (`guess.*`). null 이면 확정, import 간선은 판단에 넣지 않으므로 undefined */
   const guessesOf = (e) => (e.kind === 'import' ? undefined : e.guesses?.length ? [...e.guesses] : null);
-  /** 간선을 합칠 때: 하나라도 확정이면 확정, 추정끼리면 이유를 모은다 */
-  const mergeGuesses = (cur, e) => {
-    const g = guessesOf(e);
-    if (g === undefined) return;
-    cur.guesses = cur.guesses === undefined ? g : cur.guesses && g ? [...new Set([...cur.guesses, ...g])] : null;
+  const edgeInfo = (e) => ({ count: e.count, kind: e.kind, [IFACE_EDGES.has(e.kind) ? 'iface' : 'plain']: guessesOf(e), guesses: guessesOf(e) });
+  /**
+   * 간선을 합칠 때: 하나라도 확정이면 확정, 추정끼리면 이유를 모은다. 인터페이스 간선과 일반 호출은 따로 모아
+   * 합친 간선이 보여 주는 종류의 것만 쓴다 (확정 호출이 추정 HTTP 연결을 가리지 않게)
+   */
+  const mergeGuesses = (cur, more, kind) => {
+    for (const slot of ['iface', 'plain']) {
+      const g = more[slot];
+      if (g !== undefined) cur[slot] = cur[slot] === undefined ? g : cur[slot] && g ? [...new Set([...cur[slot], ...g])] : null;
+    }
+    cur.kind = kind;
+    cur.guesses = cur[IFACE_EDGES.has(kind) ? 'iface' : 'plain'];
   };
   const guessBadge = (guesses) =>
     (guesses ? `<span class="guess" title="${esc(guesses.map((c) => T(c)).join(' · '))}">${esc(T('guessBadge'))}</span>` : '');
@@ -672,9 +679,9 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       const m = merged.get(key);
       if (m) {
         m.count += e.count;
-        mergeGuesses(m, e);
-        if (IFACE_EDGES.has(e.kind) || (!IFACE_EDGES.has(m.kind) && (e.kind === 'render' || (e.kind === 'call' && m.kind === 'import')))) m.kind = e.kind;
-      } else merged.set(key, { s, t, kind: e.kind, count: e.count, guesses: guessesOf(e) });
+        const takes = IFACE_EDGES.has(e.kind) || (!IFACE_EDGES.has(m.kind) && (e.kind === 'render' || (e.kind === 'call' && m.kind === 'import')));
+        mergeGuesses(m, edgeInfo(e), takes ? e.kind : m.kind);
+      } else merged.set(key, { s, t, ...edgeInfo(e) });
     }
     const out = [];
     for (const m of merged.values()) {
@@ -1258,9 +1265,8 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       const cur = m.get(a).get(b);
       if (cur) {
         cur.count += e.count;
-        mergeGuesses(cur, e);
-        if (IFACE_EDGES.has(e.kind) || cur.kind === 'import') cur.kind = e.kind;
-      } else m.get(a).set(b, { count: e.count, kind: e.kind, guesses: guessesOf(e) });
+        mergeGuesses(cur, edgeInfo(e), IFACE_EDGES.has(e.kind) || cur.kind === 'import' ? e.kind : cur.kind);
+      } else m.get(a).set(b, edgeInfo(e));
     };
     for (const e of G.edges) {
       if (e.kind === 'import' && !FX.imports) continue;
@@ -1468,7 +1474,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       for (const [to, info] of map.get(id) || []) {
         if (!nodes.has(to) || ids.includes(to)) continue;
         const cur = merged.get(to);
-        if (cur) { cur.count += info.count; mergeGuesses(cur, info); } else merged.set(to, { ...info });
+        if (cur) { cur.count += info.count; mergeGuesses(cur, info, IFACE_EDGES.has(info.kind) ? info.kind : cur.kind); } else merged.set(to, { ...info });
       }
     }
     const items = [...merged].sort((a, b) => b[1].count - a[1].count);

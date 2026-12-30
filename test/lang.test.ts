@@ -1,4 +1,6 @@
-import { resolve } from 'node:path';
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { resolveConfig } from '../src/config.js';
 import { extract, extractRepo } from '../src/extract/index.js';
@@ -14,6 +16,108 @@ const load = async (name: string) => {
 /** `부르는 쪽 -> 대상` 목록 (추정은 뒤에 ?) */
 const callsOf = (g: AtlasGraph, source: string) =>
   g.edges.filter((e) => e.kind === 'call' && e.source === source).map((e) => `${e.target}${e.guesses ? ' ?' : ''}`).sort();
+
+/** 짧은 소스로 repo 를 만들어 추출한다 */
+const inline = async (files: Record<string, string>, raw = {}) => {
+  const repo = mkdtempSync(join(tmpdir(), 'atlas-lang-'));
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(repo, rel)), { recursive: true });
+    writeFileSync(join(repo, rel), text);
+  }
+  const c = resolveConfig(raw);
+  await prepareLanguages(repo, c);
+  return { repo, config: c, ...extractRepo({ repo, config: c }) };
+};
+
+describe('C++ 연결 규칙', () => {
+  const calls = async (code: string, from: string) => callsOf((await inline({ 'a.cpp': code })).graph, `s:a.cpp#${from}`).map((c) => c.replace('s:a.cpp#', ''));
+
+  it('::f() 는 전역 함수지 자기 class 의 메서드가 아니다', async () => {
+    const code = 'int send(int a, int b) { return a; }\nstruct Sock { void send(int a) {} void flush() { ::send(1, 2); ::close(3); } void close(int) {} };';
+    expect(await calls(code, 'Sock.flush')).toEqual(['send']);
+  });
+
+  it('스마트 포인터: . 은 포인터 자신, -> · get() · * 는 안의 값', async () => {
+    const code = `struct V { void reset() {} void run() {} };
+      struct Box { std::unique_ptr<V> v; void a() { v.reset(); } void b() { v->reset(); } void c() { v.get()->run(); } void d() { (*v).run(); } };
+      void e() { auto p = std::make_shared<V>(); p.reset(); p->run(); }`;
+    expect(await calls(code, 'Box.a')).toEqual([]);
+    expect(await calls(code, 'Box.b')).toEqual(['V.reset']);
+    expect(await calls(code, 'Box.c')).toEqual(['V.run']);
+    expect(await calls(code, 'Box.d')).toEqual(['V.run']);
+    expect(await calls(code, 'e')).toEqual(['V', 'V.run']);
+  });
+
+  it('타입의 namespace 를 지켜 다른 라이브러리의 같은 이름과 섞지 않는다', async () => {
+    const code = 'namespace app { struct Value { void parse() {} }; }\nvoid f() { rapidjson::Value v; v.parse(); }\nvoid g() { app::Value v; v.parse(); }';
+    expect(await calls(code, 'f')).toEqual([]);
+    expect(await calls(code, 'g')).toEqual(['app::Value.parse']);
+  });
+
+  it('using · typedef · namespace 별칭을 푼다', async () => {
+    const code = `namespace app { struct Foo { void run() {} }; void helper() {} }
+      using FooPtr = std::shared_ptr<app::Foo>; typedef app::Foo* FooRaw; namespace al = app;
+      typedef struct node_ { int v; } node;
+      void f(FooPtr a) { a->run(); a.reset(); }
+      void g(FooRaw a) { a->run(); }
+      void h() { al::helper(); al::Foo x; x.run(); }`;
+    expect(await calls(code, 'f')).toEqual(['app::Foo.run']);
+    expect(await calls(code, 'g')).toEqual(['app::Foo.run']);
+    expect(await calls(code, 'h')).toEqual(['app::Foo.run', 'app::helper']);
+  });
+
+  it('이름이 대문자인 class · 함수 · 상수를 매크로로 지우지 않는다', async () => {
+    const { graph, languages } = await inline({ 'a.cpp': `class HTTP final { public: void get() {} };
+      void REQUIRES(int x) { }
+      int pick(int k) { int api = VULKAN_API; switch (k) { case RELEASE: return ERROR_DLL; } return api; }` });
+    expect(graph.nodes.filter((n) => n.line).map((n) => n.name).sort()).toEqual(['HTTP', 'REQUIRES', 'get', 'pick']);
+    expect(languages[0].broken).toBe(0);
+  });
+
+  it('if 조건에 든 선언의 호출은 한 번만 세고, 블록 안의 변수는 밖을 가리지 않는다', async () => {
+    const { graph } = await inline({ 'a.cpp': 'struct Foo { void run() {} };\nint helper(int a) { return a; }\nvoid f() { if (int x = helper(1)) {} }\nvoid g() { Foo x; { int x = 1; } x.run(); }' });
+    expect(graph.edges.find((e) => e.source === 's:a.cpp#f')).toMatchObject({ target: 's:a.cpp#helper', count: 1 });
+    expect(callsOf(graph, 's:a.cpp#g')).toEqual(['s:a.cpp#Foo.run']);
+  });
+});
+
+describe('읽기 어려운 repo', () => {
+  it('깊은 식 · 아주 긴 줄이 있어도 끝까지, 제때 읽는다', async () => {
+    const deep = Array.from({ length: 6000 }, () => 'one()').join(' + ');
+    const started = Date.now();
+    const { graph, languages } = await inline({
+      'a.cpp': `int one() { return 1; }\nint sum() { return ${deep}; }`,
+      'table.cpp': `int t[] = { ${'AB,'.repeat(100_000)} };`,
+      'b.py': `def one(): return 1\ndef total(): return ${deep}`,
+    });
+    expect(graph.edges.find((e) => e.source === 's:a.cpp#sum')?.count).toBe(6000);
+    expect(graph.edges.find((e) => e.source === 's:b.py#total')?.count).toBe(6000);
+    expect(languages.every((l) => !l.skipped.length)).toBe(true);
+    expect(Date.now() - started).toBeLessThan(15_000);
+  }, 30_000);
+
+  it('읽다가 실패한 파일은 빼고 알린다', async () => {
+    const { graph, languages } = await inline({ 'ok.cpp': 'int ok() { return 1; }', 'deep.cpp': `int f() { return ${'g('.repeat(20_000)}1${')'.repeat(20_000)}; }` });
+    expect(languages[0].skipped).toEqual(['deep.cpp']);
+    expect(graph.nodes.some((n) => n.name === 'ok')).toBe(true);
+  }, 30_000);
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('권한 없는 폴더는 건너뛰고 알린다. exclude 로 뺀 폴더는 들어가지도 않는다', async () => {
+    const { repo, config: c } = await inline({ 'a.ts': 'export const a = () => 1;', 'data/x.cpp': 'int x() { return 1; }' });
+    chmodSync(join(repo, 'data'), 0o000);
+    try {
+      expect(extractRepo({ repo, config: resolveConfig({ languages: ['cpp'] }) }).unreadable).toEqual(['data']);
+      expect(extractRepo({ repo, config: resolveConfig({ languages: ['cpp'], exclude: ['data/**'] }) }).unreadable).toEqual([]);
+      expect(c.usesLanguage('cpp')).toBe(true);
+    } finally {
+      chmodSync(join(repo, 'data'), 0o755);
+    }
+  });
+
+  it('모르는 languages 는 오류로 알린다', () => {
+    expect(() => resolveConfig({ languages: ['c++'] })).toThrow(/c\+\+/);
+  });
+});
 
 describe('C/C++', () => {
   let g: AtlasGraph;

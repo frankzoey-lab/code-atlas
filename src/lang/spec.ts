@@ -17,7 +17,9 @@ export type Expr =
   /** 컬렉션의 원소 (`x[0]` · foreach). 컬렉션 타입의 이름은 `Foo[]` 로 적는다 */
   | { k: 'item'; of: Expr }
   /** fallback: repo 밖 함수일 때의 결과 타입 (`GetComponent<Foo>()`) */
-  | { k: 'call'; call: CallRef; fallback?: string };
+  | { k: 'call'; call: CallRef; fallback?: Expr }
+  /** `->` · `*p`: 스마트 포인터(타입 이름 `Foo*`)면 안의 값, 아니면 그대로 */
+  | { k: 'deref'; of: Expr };
 
 export interface CallRef {
   /** plain: f() · A::f(), member: x.f(), new: 생성 */
@@ -25,6 +27,8 @@ export interface CallRef {
   name: string;
   /** `A::b::f()` 의 ['A', 'b'] */
   path?: string[];
+  /** `::f()` — 바깥 이름이 없는 것만 */
+  global?: boolean;
   /** member: 점 앞의 값 */
   on?: Expr;
   /** 인자 수. 펼침(...)이 있으면 undefined */
@@ -77,6 +81,13 @@ export interface FnProto {
   scope: string[];
 }
 
+/** 타입 별칭. to 는 타입 이름 (`Foo` · `a::Foo` · 스마트 포인터 `Foo*`) */
+export interface Alias {
+  name: string;
+  scope: string[];
+  to: string;
+}
+
 /** 이 파일에서 쓰는 이름 → 다른 모듈(의 이름). name 이 없으면 모듈 자체 */
 export interface Binding {
   module: string;
@@ -100,10 +111,41 @@ export interface FileUnit {
   forwards: Set<string>;
   /** 이 파일이 여는 namespace (`a::b`) */
   namespaces: Set<string>;
-  /** `using namespace a::b;` */
+  /** `using A = Foo;` · `typedef Foo* A;` */
+  aliases: Alias[];
+  /** `using namespace a::b;` · `using a::f;` */
   usings: string[];
   /** 문법을 다 읽지 못했다 */
   broken: boolean;
+}
+
+/** 지역 변수. 안쪽 블록은 바깥을 가리고, 블록이 끝나면 바깥 값으로 돌아간다 */
+export class Locals {
+  private readonly own = new Map<string, Expr | undefined>();
+  constructor(private readonly outer?: Locals) {}
+  has(name: string): boolean {
+    return this.own.has(name) || !!this.outer?.has(name);
+  }
+  get(name: string): Expr | undefined {
+    return this.own.has(name) ? this.own.get(name) : this.outer?.get(name);
+  }
+  set(name: string, value: Expr | undefined) {
+    this.own.set(name, value);
+  }
+}
+
+/** 이항식(`a + b + …`)의 항들. 왼쪽으로 깊게 중첩돼 재귀로 돌면 stack 이 넘친다 */
+export function operands(node: SyntaxNode): SyntaxNode[] {
+  const out: SyntaxNode[] = [];
+  let cur = node;
+  for (;;) {
+    const [left, ...rest] = kids(cur);
+    for (let i = rest.length - 1; i >= 0; i--) out.push(rest[i]);
+    if (!left) break;
+    if (left.type !== node.type) { out.push(left); break; }
+    cur = left;
+  }
+  return out.reverse();
 }
 
 export type Reach = 'yes' | 'maybe' | 'no';
@@ -167,7 +209,7 @@ export interface LanguageSpec {
 }
 
 export function emptyUnit(rel: string, broken: boolean): FileUnit {
-  return { rel, classes: [], fns: [], protos: [], calls: [], imports: [], bindings: new Map(), stars: [], globals: new Map(), forwards: new Set(), namespaces: new Set(), usings: [], broken };
+  return { rel, classes: [], fns: [], protos: [], calls: [], imports: [], bindings: new Map(), stars: [], globals: new Map(), forwards: new Set(), namespaces: new Set(), aliases: [], usings: [], broken };
 }
 
 /** null 이 섞이지 않은 자식 목록 */

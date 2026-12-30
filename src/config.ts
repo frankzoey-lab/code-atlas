@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import picomatch from 'picomatch';
 import { Feature, FeatureGroup, OTHER_FEATURE } from './graph.js';
+import { t } from './i18n.js';
 
 export type { FeatureGroup };
 
@@ -150,7 +151,11 @@ function mergeByName(rules: FeatureRule[]): FeatureRule[] {
   return [...merged.values()];
 }
 
+const LANGUAGE_IDS = ['typescript', 'cpp', 'python', 'csharp'];
+
 export function resolveConfig(raw: AtlasConfig): ResolvedConfig {
+  const unknown = raw.languages?.find((l) => !LANGUAGE_IDS.includes(l));
+  if (unknown !== undefined) throw new Error(t('config.badLanguage', { name: unknown, known: LANGUAGE_IDS.join(' · ') }));
   const excluded = picomatch([...DEFAULT_EXCLUDE, ...(raw.exclude ?? [])], { dot: true });
   const features = mergeByName(raw.features ?? []);
   const { colors, groups } = featureColors({ ...raw, features });

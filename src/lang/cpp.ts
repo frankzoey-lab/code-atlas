@@ -1,13 +1,29 @@
 import { posix } from 'node:path';
-import { CallRef, ClassDecl, clipSignature, eachKid, emptyUnit, Expr, field, FileUnit, FnDecl, kids, LanguageSpec, Modules, ReadContext, SyntaxNode } from './spec.js';
+import { CallRef, ClassDecl, clipSignature, eachKid, emptyUnit, Expr, field, FileUnit, FnDecl, kids, LanguageSpec, Locals, Modules, operands, ReadContext, SyntaxNode } from './spec.js';
 
 const HEADER = /\.(h|hh|hpp|hxx|inl|ipp|tpp)$/i;
 
-/** `MYLIB_API int f();` 의 export 매크로 (정의하는 #define 줄과 인자를 받는 매크로는 둔다) */
-const EXPORT_MACRO = /(?<!#[ \t]*(?:define|undef|ifdef|ifndef|if)[^\n]*)\b[A-Z][A-Z0-9_]*_(?:EXPORT|API|PUBLIC|DLL|INLINE|NOINLINE)\b(?![ \t]*\()/g;
+/** 전처리 줄 (`\\` 로 이어진 줄까지). 매크로를 정의하는 줄은 건드리지 않는다 */
+const DIRECTIVE = String.raw`^[ \t]*#(?:[^\n\\]|\\[^\n]|\\\r?\n)*`;
+/** 선언 앞에 붙는 export 매크로: `MYLIB_API int f();`. 값으로 쓴 이름(`= VULKAN_API;`)은 뒤에 선언이 오지 않는다 */
+const EXPORT_MACRO = String.raw`\b[A-Z][A-Z0-9_]*_(?:EXPORT|API|PUBLIC|DLL|INLINE|NOINLINE)\b(?=\s+[A-Za-z_~:])`;
+/** 선언 뒤에 붙는 clang thread-safety 표기: `void f() REQUIRES(mu_);` */
+const THREAD_MACRO = String.raw`\b(?:(?:NO_)?(?:EXCLUSIVE|SHARED|UN)?_?(?:TRY)?LOCKS?_(?:FUNCTION|REQUIRED|EXCLUDED|RETURNED)|REQUIRES(?:_SHARED)?|EXCLUDES|ACQUIRED?(?:_SHARED|_BEFORE|_AFTER)?|ASSERT_(?:EXCLUSIVE|SHARED)_LOCK|RELEASE(?:_SHARED)?|TRY_ACQUIRE|ASSERT_CAPABILITY)[ \t]*\([^()\n]*\)`;
+const GUARD_MACRO = String.raw`\b(?:(?:PT_)?GUARDED_(?:BY|VAR)\b[ \t]*(?:\([^()\n]*\))?|NO_THREAD_SAFETY_ANALYSIS\b)`;
+const MACROS = new RegExp(`(${DIRECTIVE})|(${THREAD_MACRO})|(${EXPORT_MACRO})|${GUARD_MACRO}`, 'gm');
 
-/** `int refs_ GUARDED_BY(mu_);` · `void f() REQUIRES(mu_)` 같은 clang thread-safety 표기 */
-const THREAD_MACRO = /(?<=[\w)\]]\s+)(?:(?:PT_)?GUARDED_(?:BY|VAR)|(?:NO_)?(?:EXCLUSIVE|SHARED|UN)?_?(?:TRY)?LOCKS?_(?:FUNCTION|REQUIRED|EXCLUDED|RETURNED)|NO_THREAD_SAFETY_ANALYSIS|REQUIRES(?:_SHARED)?|EXCLUDES|ACQUIRED?(?:_SHARED|_BEFORE|_AFTER)?|ASSERT_(?:EXCLUSIVE|SHARED)_LOCK|RELEASE(?:_SHARED)?|TRY_ACQUIRE|ASSERT_CAPABILITY)\b[ \t]*(?:\([^()\n]*\))?/g;
+function blankMacros(source: string): string {
+  return source.replace(MACROS, (m: string, directive: string | undefined, thread: string | undefined, _: string | undefined, at: number) => {
+    if (directive !== undefined) return m;
+    if (thread !== undefined) {
+      // 매개변수 목록(과 const · override) 뒤에 있을 때만 표기다. `void REQUIRES(int x)` 는 함수 이름이다
+      let i = at - 1;
+      while (i >= 0 && at - i < 400 && /\s/.test(source[i])) i--;
+      if (source[i] !== ')' && !/\b(?:const|override|final|noexcept)$/.test(source.slice(Math.max(0, i - 9), i + 1))) return m;
+    }
+    return blank(m);
+  });
+}
 
 /** 포인터 반환 타입 뒤에 오면(`Foo* __thiscall Foo::f()`) 파서가 읽지 못하는 호출 규약 표기 */
 const CALL_CONVENTION = /\b(?:__(?:thiscall|cdecl|stdcall|fastcall|vectorcall|regcall|forceinline)|WINAPI|APIENTRY|STDMETHODCALLTYPE)\b/g;
@@ -19,6 +35,8 @@ const CONTAINER = /^(namespace_definition|declaration_list|linkage_specification
 const ANONYMOUS = '_anonymous_namespace_';
 const DECOMPILED_NAME = /\(anonymous[_ ]namespace\)(?=::)|\{lambda\([^{}\n]*\)#\d+\}/g;
 
+const BLOCK = /^(compound_statement|for_statement|for_range_loop|if_statement|while_statement|switch_statement|catch_clause)$/;
+
 /** 줄 맨 앞에서 닫는 정의가 하나 이상 */
 const CLOSING = /^\}/m;
 
@@ -27,41 +45,39 @@ interface Ctx {
   cls?: ClassDecl;
   fn?: FnDecl;
   /** 지역 변수 · 매개변수 → 값의 타입 식 */
-  locals?: Map<string, Expr | undefined>;
+  locals?: Locals;
   /** 익명 namespace 안 */
   local?: boolean;
 }
 
 /** `->` 로 안의 값에 닿는 포인터 · 래퍼 */
 const WRAPPERS = new Set(['unique_ptr', 'shared_ptr', 'weak_ptr', 'scoped_ptr', 'scoped_refptr', 'optional', 'reference_wrapper', 'atomic', 'TObjectPtr', 'QPointer', 'QSharedPointer', 'QScopedPointer']);
+const UNWRAP = new Set(['get', 'value', 'lock', 'load', 'Get', 'data']);
 const MAKERS = new Set(['make_unique', 'make_shared']);
 const CASTS = new Set(['static_cast', 'dynamic_cast', 'reinterpret_cast', 'const_cast']);
 
-/** 타입 노드 → class 이름 하나. std:: 는 repo 안 class 와 섞이지 않게 접두를 남긴다 */
+/** 타입 노드 → 타입 이름 (`Foo` · `a::Foo`). 스마트 포인터는 `Foo*` 로 적어 자기 메서드(`.reset()`)와 안의 것(`->run()`)을 가른다 */
 function typeName(node: SyntaxNode | undefined): string | undefined {
   if (!node) return undefined;
   switch (node.type) {
     case 'type_identifier': case 'identifier': case 'namespace_identifier': return node.text;
     case 'primitive_type': case 'sized_type_specifier': return `std::${node.text}`;
     case 'qualified_identifier': {
-      const name = field(node, 'name');
-      const inner = name && typeName(name);
-      return inner && field(node, 'scope')?.text === 'std' && !isWrapped(name) ? `std::${inner}` : inner;
+      const inner = typeName(field(node, 'name'));
+      const scope = field(node, 'scope');
+      if (!inner || inner.endsWith('*') || !scope) return inner;
+      return `${scope.type === 'template_type' ? field(scope, 'name')!.text : scope.text}::${inner}`;
     }
     case 'template_type': {
       const name = field(node, 'name')?.text;
-      if (name && WRAPPERS.has(name)) return firstTypeArg(node);
-      return name;
+      if (!name || !WRAPPERS.has(name)) return name;
+      const inner = firstTypeArg(node);
+      return inner && `${inner.replace(/\*$/, '')}*`;
     }
     case 'type_descriptor': case 'class_specifier': case 'struct_specifier': case 'dependent_type':
       return typeName(field(node, 'type') ?? field(node, 'name') ?? kids(node)[0]);
     default: return undefined;
   }
-}
-
-function isWrapped(node: SyntaxNode | undefined): boolean {
-  if (node?.type === 'qualified_identifier') return isWrapped(field(node, 'name'));
-  return node?.type === 'template_type' && WRAPPERS.has(field(node, 'name')?.text ?? '');
 }
 
 const firstTypeArg = (node: SyntaxNode) => {
@@ -79,9 +95,11 @@ function unwrap(node: SyntaxNode | undefined): SyntaxNode | undefined {
 }
 
 /** `a::Foo<T>::run` → { path: ['a', 'Foo'], name: 'run' } */
-function qualified(node: SyntaxNode | undefined): { path: string[]; name: string } | undefined {
+function qualified(node: SyntaxNode | undefined): { path: string[]; name: string; global?: boolean } | undefined {
   const path: string[] = [];
   let cur = node;
+  // ::send() 는 전역 함수다
+  const global = cur?.type === 'qualified_identifier' && !field(cur, 'scope');
   while (cur?.type === 'qualified_identifier') {
     const scope = field(cur, 'scope');
     if (scope) path.push(scope.type === 'template_type' ? field(scope, 'name')!.text : scope.text);
@@ -89,7 +107,7 @@ function qualified(node: SyntaxNode | undefined): { path: string[]; name: string
   }
   if (cur?.type === 'template_function' || cur?.type === 'template_method') cur = field(cur, 'name');
   if (!cur) return undefined;
-  return { path, name: cur.text.replace(/\s+/g, ' ') };
+  return { path, name: cur.text.replace(/\s+/g, ' '), ...(global ? { global } : {}) };
 }
 
 function paramsOf(fn: SyntaxNode): { list: SyntaxNode[]; min: number; max: number } {
@@ -140,6 +158,15 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
     return !!fn;
   }
 
+  /** `namespace al = app::x;` */
+  const spaces = new Map<string, string>();
+  for (const m of rc.source.matchAll(/\bnamespace\s+(\w+)\s*=\s*(?:::)?([\w:]+)\s*;/g)) spaces.set(m[1], m[2]);
+  const typeOf = (node: SyntaxNode | undefined) => {
+    const name = typeName(node);
+    const cut = name?.indexOf('::') ?? -1;
+    return cut > 0 && spaces.has(name!.slice(0, cut)) ? spaces.get(name!.slice(0, cut)) + name!.slice(cut) : name;
+  };
+
   /** 지금 안에 있는 template 의 타입 매개변수 (T 는 어떤 타입인지 모른다) */
   const generics: string[] = [];
 
@@ -155,18 +182,25 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
     const count = argc(field(node, 'arguments'));
     if (fn.type === 'field_expression') {
       const name = qualified(field(fn, 'field'))?.name;
-      return name ? { form: 'member', name, on: exprOf(field(fn, 'argument'), ctx), argc: count } : undefined;
+      return name ? { form: 'member', name, on: pointee(fn, ctx), argc: count } : undefined;
     }
     const q = qualified(fn);
     if (!q || !['identifier', 'qualified_identifier', 'template_function'].includes(fn.type)) return undefined;
     q.path = q.path.filter((p) => p !== ANONYMOUS);
-    if (!q.path.length && ctx.locals?.has(q.name)) return undefined;
+    if (spaces.has(q.path[0])) q.path.splice(0, 1, ...spaces.get(q.path[0])!.split('::'));
+    if (!q.path.length && !q.global && ctx.locals?.has(q.name)) return undefined;
     if (MAKERS.has(q.name)) {
       const inner = fn.type === 'qualified_identifier' ? field(fn, 'name') : fn;
       const made = inner?.type === 'template_function' ? firstTypeArg(inner) : undefined;
       if (made) return { form: 'new', name: made, argc: count };
     }
-    return { form: 'plain', name: q.name, ...(q.path.length ? { path: q.path } : {}), argc: count };
+    return { form: 'plain', name: q.name, ...(q.path.length ? { path: q.path } : {}), ...(q.global ? { global: true } : {}), argc: count };
+  }
+
+  /** `x.f` · `p->f` 의 앞쪽 값 */
+  function pointee(access: SyntaxNode, ctx: Ctx): Expr | undefined {
+    const of = exprOf(field(access, 'argument'), ctx);
+    return of && field(access, 'operator')?.type === '->' ? { k: 'deref', of } : of;
   }
 
   function exprOf(node: SyntaxNode | undefined, ctx: Ctx): Expr | undefined {
@@ -174,10 +208,14 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
     switch (node.type) {
       case 'this': return { k: 'self' };
       case 'identifier': return ctx.locals?.has(node.text) ? ctx.locals.get(node.text) : { k: 'name', name: node.text };
-      case 'parenthesized_expression': case 'pointer_expression': return exprOf(field(node, 'argument') ?? kids(node)[0], ctx);
+      case 'parenthesized_expression': return exprOf(kids(node)[0], ctx);
+      case 'pointer_expression': {
+        const of = exprOf(field(node, 'argument'), ctx);
+        return of && field(node, 'operator')?.type === '*' ? { k: 'deref', of } : of;
+      }
       case 'field_expression': {
         const name = field(node, 'field')?.text;
-        return name ? { k: 'member', of: exprOf(field(node, 'argument'), ctx), name } : undefined;
+        return name ? { k: 'member', of: pointee(node, ctx), name } : undefined;
       }
       case 'new_expression': case 'compound_literal_expression': case 'cast_expression': return typed(field(node, 'type'));
       case 'string_literal': case 'number_literal': case 'char_literal': case 'true': case 'false': return { k: 'type', name: 'std::literal' };
@@ -188,15 +226,18 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
           return to ? { k: 'type', name: to } : undefined;
         }
         const call = callRef(node, ctx);
-        return call && { k: 'call', call };
+        if (!call) return undefined;
+        if (call.form === 'new') return { k: 'type', name: `${call.name}*` };
+        // p.get() · wk.lock(): 스마트 포인터 안의 값
+        return { k: 'call', call, ...(call.form === 'member' && call.on && UNWRAP.has(call.name) ? { fallback: { k: 'deref' as const, of: call.on } } : {}) };
       }
       default: return undefined;
     }
   }
 
   const typed = (type: SyntaxNode | undefined): Expr | undefined => {
-    const name = typeName(type);
-    return name && !generics.includes(name) ? { k: 'type', name } : undefined;
+    const name = typeOf(type);
+    return name && !generics.includes(name.split('::')[0].replace(/\*$/, '')) ? { k: 'type', name } : undefined;
   };
 
   const emit = (call: CallRef | undefined, ctx: Ctx) => {
@@ -215,14 +256,14 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
       ctx.locals!.set(name.text, type?.type === 'placeholder_type_specifier' ? exprOf(value, ctx) : typed(type));
       // Foo f(1) · Foo f{1}
       if (value && (value.type === 'argument_list' || value.type === 'initializer_list')) {
-        const made = typeName(type);
+        const made = typeOf(type);
         if (made) emit({ form: 'new', name: made, argc: argc(value) }, ctx);
       }
     }
   }
 
   function addClass(node: SyntaxNode, name: string, ctx: Ctx, at: SyntaxNode) {
-    const bases = kids(node).filter((c) => c.type === 'base_class_clause').flatMap(kids).map(typeName).filter((b): b is string => !!b);
+    const bases = kids(node).filter((c) => c.type === 'base_class_clause').flatMap(kids).map(typeOf).filter((b): b is string => !!b);
     const cls: ClassDecl = {
       name, scope: ctx.scope, file: rc.rel, line: rowOf(node) + 1, doc: rc.docAbove(rowOf(at)),
       bases, fields: new Map(), protos: new Map(),
@@ -245,7 +286,7 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
       const target = unwrap(d ?? undefined);
       if (target?.type === 'function_declarator') {
         const name = qualified(field(target, 'declarator'))?.name;
-        if (name) cls.protos.set(name, typeName(type));
+        if (name) cls.protos.set(name, typeOf(type));
       } else if (target) cls.fields.set(target.text, typed(type));
     }
   }
@@ -272,14 +313,14 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
     }
     const fn: FnDecl = {
       name: q.name, label: macro ? q.name : [...q.path, q.name].join('::'), scope: [...ctx.scope, ...q.path.filter((p) => p !== ANONYMOUS)], file: rc.rel,
-      line: rowOf(node) + 1, doc: rc.docAbove(rowOf(at)), min, max, returns: typeName(type),
+      line: rowOf(node) + 1, doc: rc.docAbove(rowOf(at)), min, max, returns: typeOf(type),
       ...(ctx.cls && !q.path.length ? { owner: ctx.cls } : {}),
       ...(ctx.local || (isStatic && !ctx.cls) ? { local: true } : {}),
       ...(macro ? {} : { signature: clipSignature(`${params}${type ? `: ${type.text}` : ''}`) }),
       print: rc.print(node),
     };
     unit.fns.push(fn);
-    const inner: Ctx = { ...ctx, fn, locals: new Map() };
+    const inner: Ctx = { ...ctx, fn, locals: new Locals() };
     for (const p of list) declareLocals(p, inner);
     for (const c of kids(node)) if (c.type === 'field_initializer_list' || c.type === 'compound_statement' || c.type === 'try_statement') walk(c, inner);
     if (rest) for (const c of kids(rest)) walk(c, inner);
@@ -292,9 +333,14 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
         if (path) unit.imports.push(path);
         return;
       }
-      case 'preproc_def': case 'preproc_function_def': case 'enum_specifier': case 'alias_declaration': return;
+      case 'preproc_def': case 'preproc_function_def': case 'enum_specifier': return;
+      case 'alias_declaration': {
+        const to = typeOf(field(node, 'type'));
+        if (to) unit.aliases.push({ name: field(node, 'name')!.text, scope: ctx.scope, to });
+        return;
+      }
       case 'using_declaration': {
-        const ns = /^using\s+namespace\s+([\w:]+)/.exec(node.text)?.[1];
+        const ns = /^using\s+(?:namespace\s+)?([\w:]+)/.exec(node.text)?.[1];
         if (ns) unit.usings.push(ns.replace(/^::/, ''));
         return;
       }
@@ -317,10 +363,15 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
         return;
       }
       case 'type_definition': {
-        // typedef struct { … } Name;
         const type = field(node, 'type');
-        const name = unwrap(field(node, 'declarator'))?.text;
-        if (type && field(type, 'body') && ['struct_specifier', 'class_specifier'].includes(type.type)) addClass(type, field(type, 'name')?.text ?? name ?? 'struct', ctx, node);
+        const names = node.childrenForFieldName('declarator').map((d) => unwrap(d ?? undefined)).filter((d) => d?.type === 'type_identifier').map((d) => d!.text);
+        let to = typeOf(type);
+        // typedef struct { … } Name;
+        if (type && field(type, 'body') && ['struct_specifier', 'class_specifier'].includes(type.type)) {
+          to = field(type, 'name')?.text ?? names[0] ?? 'struct';
+          addClass(type, to, ctx, node);
+        }
+        for (const name of names) if (to && name !== to) unit.aliases.push({ name, scope: ctx.scope, to });
         return;
       }
       case 'class_specifier': case 'struct_specifier': {
@@ -347,26 +398,27 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
         }
         break;
       }
-      case 'condition_clause': {
-        const d = field(node, 'initializer') ?? kids(node).find((c) => c.type === 'declaration');
-        if (d && ctx.fn) walk(d, ctx);
-        break;
-      }
+      case 'binary_expression': for (const c of operands(node)) walk(c, ctx); return;
       case 'lambda_expression': {
-        const inner = ctx.fn ? ctx : { ...ctx, locals: new Map() };
+        const inner = { ...ctx, locals: new Locals(ctx.locals) };
         const params = field(node, 'declarator') && field(field(node, 'declarator')!, 'parameters');
         if (params && inner.locals) for (const p of kids(params)) declareLocals(p, inner);
-        break;
+        for (const c of kids(node)) walk(c, inner);
+        return;
       }
       case 'call_expression': emit(callRef(node, ctx), ctx); break;
       case 'new_expression': case 'compound_literal_expression': {
-        const made = typeName(field(node, 'type'));
+        const made = typeOf(field(node, 'type'));
         if (made) emit({ form: 'new', name: made, argc: argc(field(node, 'arguments')) }, ctx);
         break;
       }
     }
     if (!ctx.fn && !ctx.cls && CONTAINER.test(node.type)) walkAll(node, ctx);
-    else for (const c of kids(node)) walk(c, ctx);
+    else {
+      // 블록 · 반복문 안에서 만든 변수는 그 안에서만 산다
+      const inside = ctx.locals && BLOCK.test(node.type) ? { ...ctx, locals: new Locals(ctx.locals) } : ctx;
+      for (const c of kids(node)) walk(c, inside);
+    }
   }
 
   // 파일 전체가 깨졌으면 처음부터 조각으로 (namespace 로 감싼 파일은 자르면 바깥 이름을 잃는다)
@@ -396,7 +448,7 @@ function modules(units: Map<string, FileUnit>): Modules {
     return found.sort((a, b) => shared(b, from) - shared(a, from) || a.length - b.length)[0];
   };
   const direct = new Map<string, string[]>();
-  for (const [rel, u] of units) direct.set(rel, [...new Set(u.imports.map((p) => find(rel, p)).filter((r): r is string => !!r && r !== rel))]);
+  for (const [rel, u] of units) direct.set(rel, [...new Set(u.imports.map((p) => find(rel, p.replace(/\\/g, '/'))).filter((r): r is string => !!r && r !== rel))]);
 
   const closures = new Map<string, Set<string>>();
   const closure = (rel: string) => {
@@ -414,6 +466,9 @@ function modules(units: Map<string, FileUnit>): Modules {
     imports: (rel) => direct.get(rel) ?? [],
   };
 }
+
+/** `class EXPORT_MACRO Foo {`. `class HTTP final {` 의 HTTP 는 이름이다 */
+const CLASS_MACRO = /\b(class|struct)(\s+)([A-Z][A-Z0-9_]{2,}(?:\([^()\n]*\))?)(?=\s+(?!final\b)[A-Za-z_]\w*\s*(?:final\s*)?(?::(?!:)|\{))/g;
 
 const blank = (m: string) => ' '.repeat(m.length);
 
@@ -435,7 +490,7 @@ export const cpp: LanguageSpec = {
     + 'insert erase emplace find count contains resize reserve capacity swap assign append substr c_str str get reset release lock unlock try_lock load store '
     + 'first second join detach wait notify_one notify_all value has_value value_or what open close read write good eof fail').split(' ')),
   // class EXPORT_MACRO Foo { … } 는 매크로를 모르는 파서가 함수로 읽는다. 같은 길이의 공백으로 지운다
-  prepare: (source) => source.replace(EXPORT_MACRO, blank).replace(THREAD_MACRO, blank).replace(CALL_CONVENTION, blank).replace(DECOMPILED_NAME, (m) => m.replace(/\W/g, '_')).replace(/\b(class|struct)(\s+)([A-Z][A-Z0-9_]{2,}(?:\([^()\n]*\))?)(?=\s+[A-Za-z_]\w*\s*(?:final\s*)?(?::(?!:)|\{))/g, (_, kw: string, gap: string, macro: string) => kw + gap + ' '.repeat(macro.length)),
+  prepare: (source) => blankMacros(source).replace(CALL_CONVENTION, blank).replace(DECOMPILED_NAME, (m) => m.replace(/\W/g, '_')).replace(CLASS_MACRO, (_, kw: string, gap: string, macro: string) => kw + gap + blank(macro)),
   read,
   modules,
 };

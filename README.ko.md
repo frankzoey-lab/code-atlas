@@ -157,7 +157,7 @@ npx -y github:frankzoey-lab/code-atlas atlas/atlas.workspace.json --classify
 
 ## 한계
 
-- C · C++, Python, C# 은 구문만 읽습니다(tree-sitter). 컴파일러 · 빌드 · virtualenv · `compile_commands.json` 이 필요 없습니다. 호출은 include 와 import, 적힌 타입, class 멤버를 따라 잇습니다. 이름만 보고 이었거나 overload 여럿 중 하나를 고른 연결은 *추정* 으로 표시하고, 맞는 정의가 여럿이면 잇지 않고 몇 건인지 알려 줍니다. C · C++ 매크로는 펼치지 않고, virtual 호출은 선언한 class 로 잇습니다. `third_party` · `vendor` · CMake 결과 폴더는 읽지 않습니다.
+- C · C++, Python, C# 은 구문만 읽습니다(tree-sitter). 컴파일러 · 빌드 · virtualenv · `compile_commands.json` 이 필요 없습니다. 호출은 include 와 import, 적힌 타입, class 멤버를 따라 잇습니다. 이름만 보고 이었거나 overload 여럿 중 하나를 고른 연결은 *추정* 으로 표시하고, 맞는 정의가 여럿이면 잇지 않고 몇 건인지 알려 줍니다. C · C++ 매크로는 펼치지 않고, virtual 호출은 선언한 class 로 잇습니다. `third_party` · `vendor` · CMake 결과 폴더와 symbolic link 는 읽지 않습니다.
 - 타입 탭과 HTTP · Socket.io 인터페이스는 TypeScript · JavaScript 만 됩니다. HTTP 라우트는 NestJS 데코레이터에서 읽고, `setGlobalPrefix` · URI 버저닝 · Socket.io namespace 는 반영하지 않습니다.
 - 타입으로 풀 수 없는 호출(`any`, 동적 속성 접근)은 그리지 않습니다. 주입받은 필드를 통한 인터페이스 메서드 호출은 구현이 아니라 인터페이스 파일로 잇습니다.
 - 뷰어는 jsDelivr 의 Cytoscape.js 와 Google Fonts 를 받으므로 HTML 을 열 때 인터넷이 필요합니다.

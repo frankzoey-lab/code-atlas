@@ -158,16 +158,17 @@ async function buildRepo(repo: string, out: string): Promise<AtlasGraph> {
   else if (!graph.meta.scope) reportFeatures(graph, config, repo);
   await classify(graph, config, repo, out);
   console.error(t('cli.extracted', { files, symbols, edges, secs: secs(started) }));
-  reportLanguages(found.languages);
+  reportLanguages(found);
   await reportAnalysis(graph, found.analysis?.prints ?? [], [config], out);
   return graph;
 }
 
 /** 구문만 보고 이은 언어는 얼마나 이었는지 함께 알린다 */
-function reportLanguages(stats: LanguageStats[], suffix = '') {
-  for (const { skipped, ...s } of stats) {
+function reportLanguages({ languages, unreadable }: { languages: LanguageStats[]; unreadable: string[] }, suffix = '') {
+  if (unreadable.length) console.error(t('cli.warning', { text: t('warn.unreadable', { dirs: unreadable.join(', ') }) }));
+  for (const { skipped, ...s } of languages) {
     console.error(t('cli.language', { ...s, label: `${s.label}${suffix}` }));
-    if (skipped.length) console.error(t('cli.warning', { text: t('warn.tooLarge', { files: skipped.join(', ') }) }));
+    if (skipped.length) console.error(t('cli.warning', { text: t('warn.skippedFiles', { files: skipped.join(', ') }) }));
   }
 }
 
@@ -201,7 +202,7 @@ async function buildWorkspace(file: string, out: string): Promise<AtlasGraph> {
       ifaces: ifaces.length, unmatched: unmatched.length, secs: secs(started),
     }),
   );
-  for (const r of repos) reportLanguages(r.languages, ` (${r.name})`);
+  for (const r of repos) reportLanguages(r, ` (${r.name})`);
   for (const n of unmatched) console.error(t('cli.unmatched', { name: n.name, note: (n.notes ?? []).map((m) => tm(m)).join(' · ') }));
   const contracts = graph.types?.contracts ?? [];
   if (contracts.length) {

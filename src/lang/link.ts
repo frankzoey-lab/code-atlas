@@ -1,4 +1,4 @@
-import { CallRef, CallSite, ClassDecl, Expr, FileUnit, FnDecl, LanguageSpec, Modules } from './spec.js';
+import { Alias, CallRef, CallSite, ClassDecl, Expr, FileUnit, FnDecl, LanguageSpec, Modules } from './spec.js';
 
 /** 이은 대상. ambiguous: 후보가 여럿, external: repo 밖(표준 · 외부 라이브러리) */
 export type Resolved =
@@ -28,6 +28,23 @@ const near = (decl: string[], at: string[]) => {
   return i * 100 - (decl.length - i);
 };
 
+/** 가장 가까운 것들만 */
+function nearest<T>(list: T[], score: (x: T) => number): T[] {
+  let best = -Infinity;
+  for (const x of list) best = Math.max(best, score(x));
+  return list.filter((x) => score(x) === best);
+}
+
+/** path 가 scope 안에 순서대로 나오는지 (`absl::Foo` 는 inline namespace 인 absl::lts::Foo 이기도 하다) */
+const within = (scope: string[], path: string[]) => {
+  let i = 0;
+  for (const s of scope) if (s === path[i]) i++;
+  return i === path.length;
+};
+
+/** 이보다 길게 이어진 식(`a.b().c()…`)은 타입을 따라가지 않는다 */
+const MAX_DEPTH = 60;
+
 const endsWith = (scope: string[], path: string[]) => path.length <= scope.length && path.every((p, i) => scope[scope.length - path.length + i] === p);
 
 /**
@@ -49,6 +66,25 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
       .filter((c) => endsWith([...c.scope, c.name], f.scope) && modules.reach(f.file, c.file, 'class') === 'yes')
       .map((c) => keyOf(c.scope, c.name)));
     if (found.size === 1) f.scope = [...found][0].split('\n');
+  }
+
+  const aliases = new Map<string, (Alias & { file: string })[]>();
+  for (const u of units.values()) for (const a of u.aliases) push(aliases, a.name, { ...a, file: u.rel });
+  /** 별칭을 풀어 원래 타입 이름과 그 이름이 적힌 자리로 (`FooPtr` → `Foo*`) */
+  function expand(t: { name: string; file: string; scope: string[] }): { name: string; file: string; scope: string[] } {
+    let cur = t;
+    for (let i = 0; i < 5; i++) {
+      const [, base, suffix] = /^(.*?)((?:\*|\[\])*)$/.exec(cur.name)!;
+      const path = base.split('::');
+      const name = path.pop()!;
+      const seen = (aliases.get(name) ?? []).filter((a) => within(a.scope, path) && modules.reach(cur.file, a.file, 'class') === 'yes');
+      // 같은 파일에 그 이름의 class 가 있으면 별칭이 아니다
+      if (!seen.length || classes.get(name)?.some((c) => c.file === cur.file)) return cur;
+      const [to, other] = nearest(seen, (a) => near(a.scope, cur.scope));
+      if (other && other.to !== to.to) return cur;
+      cur = { name: to.to.endsWith('*') ? to.to : to.to + suffix, file: to.file, scope: to.scope };
+    }
+    return cur;
   }
 
   const functions = new Map<string, FnDecl[]>();
@@ -76,7 +112,7 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
   const unqualified = (f: FnDecl, file: string, scope: string[]) => {
     if (f.scope.every((s, i) => s === scope[i])) return 'yes';
     const at = f.scope.join('::');
-    if (units.get(file)!.usings.some((u) => at === u || at.endsWith(`::${u}`))) return 'yes';
+    if (units.get(file)!.usings.some((u) => at === u || at.endsWith(`::${u}`) || u.endsWith(`${at}::${f.name}`))) return 'yes';
     return namespaces.has(at) ? 'maybe' : 'no';
   };
 
@@ -101,11 +137,14 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
     return 'ambiguous';
   }
 
-  function findClass(name: string, file: string, scope: string[], path: string[] = []): ClassRef | 'ambiguous' | undefined {
+  function findClass(written: string, from: string, at: string[], outer: string[] = []): ClassRef | 'ambiguous' | undefined {
+    const { name: full, file, scope } = expand({ name: [...outer, written].join('::'), file: from, scope: at });
+    const path = full.split('::');
+    const name = path.pop()!;
     const bound = path.length ? undefined : modules.binding?.(file, name);
     const all = bound
       ? (classes.get(bound.name ?? name) ?? []).filter((c) => c.file === bound.file)
-      : (classes.get(name) ?? []).filter((c) => endsWith(c.scope, path));
+      : (classes.get(name) ?? []).filter((c) => within(c.scope, path));
     const seen = all.map((c) => ({ c, r: bound || c.file === file ? 'yes' : modules.reach(file, c.file, 'class') }));
     const yes = seen.filter((x) => x.r === 'yes');
     let pool = (yes.length ? yes : seen.filter((x) => x.r === 'maybe')).map((x) => x.c);
@@ -114,8 +153,7 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
       const here = pool.filter((c) => c.file === file);
       pool = pool.filter((c) => here.some((h) => keyOf(h.scope, h.name) === keyOf(c.scope, c.name)));
     }
-    const best = Math.max(...pool.map((c) => near(c.scope, scope)));
-    pool = pool.filter((c) => near(c.scope, scope) === best);
+    pool = nearest(pool, (c) => near(c.scope, scope));
     const key = keyOf(pool[0].scope, pool[0].name);
     if (pool.some((c) => keyOf(c.scope, c.name) !== key)) return 'ambiguous';
     // 헤더를 include 하지 않고 `class Foo;` 로만 알린 class 는 이름이 하나뿐이면 그것이다
@@ -165,7 +203,7 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
   const visiting = new Set<Expr>();
   /** 값의 class. unknown: 타입을 모름, external: repo 밖 타입 */
   function typeOf(expr: Expr | undefined, file: string, scope: string[]): ClassRef | 'unknown' | 'external' {
-    if (!expr || visiting.has(expr)) return 'unknown';
+    if (!expr || visiting.has(expr) || visiting.size > MAX_DEPTH) return 'unknown';
     visiting.add(expr);
     try {
       switch (expr.k) {
@@ -196,13 +234,17 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
           if (typeof of === 'string') return of;
           return fieldType(of, expr.name) ?? 'unknown';
         }
+        case 'deref': {
+          const inner = typeNameOf(expr.of, file, scope);
+          return inner?.name.endsWith('*') ? named(inner.name.slice(0, -1), inner.file, inner.scope) : typeOf(expr.of, file, scope);
+        }
         case 'item': {
           const list = typeNameOf(expr.of, file, scope);
           return list?.name.endsWith('[]') ? named(list.name.slice(0, -2), list.file, list.scope) : 'unknown';
         }
         case 'call': {
           const r = resolve(expr.call, file, scope);
-          if (r === 'external') return expr.fallback ? named(expr.fallback, file, scope) : 'external';
+          if (r === 'external') return expr.fallback ? typeOf(expr.fallback, file, scope) : 'external';
           if (r === 'ambiguous') return 'unknown';
           if (r.made) return r.made;
           return r.returns ? named(r.returns, r.file, r.scope) : 'unknown';
@@ -213,36 +255,49 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
     }
   }
 
-  /** 값의 타입 이름과 그 이름이 적힌 자리 (컬렉션의 원소를 꺼내려고) */
+  /** 값의 타입 이름과 그 이름이 적힌 자리 (컬렉션의 원소 · 스마트 포인터 안의 값을 꺼내려고) */
   function typeNameOf(expr: Expr | undefined, file: string, scope: string[]): { name: string; file: string; scope: string[] } | undefined {
+    if (!expr || naming.has(expr) || naming.size > MAX_DEPTH) return undefined;
+    naming.add(expr);
+    try {
+      const found = writtenType(expr, file, scope);
+      return found && expand(found);
+    } finally {
+      naming.delete(expr);
+    }
+  }
+  const naming = new Set<Expr>();
+
+  function writtenType(expr: Expr, file: string, scope: string[]): { name: string; file: string; scope: string[] } | undefined {
     const inField = (ref: ClassRef, name: string) => {
       for (const at of lineage(ref)) {
         const part = at.parts.find((p) => p.fields.has(name));
-        const value = part?.fields.get(name);
-        if (part) return value?.k === 'type' ? { name: value.name, file: part.file, scope: [...part.scope, part.name] } : undefined;
+        if (part) return { at: typeNameOf(part.fields.get(name), part.file, [...part.scope, part.name]) };
       }
       return undefined;
     };
-    switch (expr?.k) {
+    switch (expr.k) {
       case 'type': return { name: expr.name, file, scope };
       case 'name': {
         for (const self of enclosing(scope, file)) {
           const found = inField(self, expr.name);
-          if (found) return found;
+          if (found) return found.at;
         }
-        return undefined;
+        return typeNameOf(units.get(file)?.globals.get(expr.name), file, []);
       }
       case 'member': {
         const of = typeOf(expr.of, file, scope);
-        return typeof of === 'string' ? undefined : inField(of, expr.name);
+        return typeof of === 'string' ? undefined : inField(of, expr.name)?.at;
       }
-      case 'item': {
-        const list = typeNameOf(expr.of, file, scope);
-        return list?.name.endsWith('[]') ? { ...list, name: list.name.slice(0, -2) } : undefined;
+      case 'item': case 'deref': {
+        const outer = typeNameOf(expr.of, file, scope);
+        const mark = expr.k === 'item' ? '[]' : '*';
+        if (outer?.name.endsWith(mark)) return { ...outer, name: outer.name.slice(0, -mark.length) };
+        return expr.k === 'deref' ? outer : undefined;
       }
       case 'call': {
         const r = resolve(expr.call, file, scope);
-        if (r === 'external' && expr.fallback) return { name: expr.fallback, file, scope };
+        if (r === 'external') return typeNameOf(expr.fallback, file, scope);
         return typeof r === 'string' || !r.returns ? undefined : { name: r.returns, file: r.file, scope: r.scope };
       }
       default: return undefined;
@@ -279,8 +334,7 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
     const yes = all.filter((x) => x.r === 'yes').map((x) => x.f);
     let pool = yes.length ? yes : all.filter((x) => x.r === 'maybe').map((x) => x.f);
     if (!pool.length) return undefined;
-    const best = Math.max(...pool.map((f) => near(f.scope, scope)));
-    pool = pool.filter((f) => near(f.scope, scope) === best);
+    pool = nearest(pool, (f) => near(f.scope, scope));
     if (pool.some((f) => f.file === file)) pool = pool.filter((f) => f.file === file);
     return pick(pool, argc, yes.length ? [] : ['guess.name']);
   }
@@ -293,6 +347,13 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
     }
     if (call.form === 'plain') {
       const path = call.path ?? [];
+      if (call.global && !path.length) {
+        // ::send() 는 같은 class 의 send 가 아니라 전역 함수다
+        const all = (functions.get(name) ?? []).filter((f) => !f.scope.length).map((f) => ({ f, r: fnReach(file, f) }));
+        const yes = all.filter((x) => x.r === 'yes');
+        const pool = yes.length ? yes : all.filter((x) => x.r === 'maybe');
+        return pool.length ? pick(pool.map((x) => x.f), argc, yes.length ? [] : ['guess.name']) : 'external';
+      }
       if (path.length) {
         const outer = findClass(path.at(-1)!, file, scope, path.slice(0, -1));
         if (outer === 'ambiguous') return outer;
