@@ -6,8 +6,12 @@ Draw the files, functions and call relations of TypeScript / JavaScript repos as
 
 - **Focus view**: pick a file or function and see who calls it (left) and what it calls (right), one or two hops out, across repos (`useSendMessage → POST /messages → MessagesController.create`).
 - **Full map**: every folder, file and function in boxes, colored by feature.
-- **Interfaces**: frontend `axios` / `fetch` calls matched to NestJS routes, Socket.io emits matched to listeners, and a list of the ones that match nothing.
-- **Analysis**: functions with the same structure (or similar above a threshold) side by side, call cycles (mutual recursion) and import cycles, filterable by feature — optionally checked by Jev.
+- **Interfaces**: frontend `axios` / `fetch` calls matched to NestJS routes, Socket.io emits matched to listeners, and a list of the ones that match nothing. Links the static analysis had to guess (one branch of a ternary URL, the left side of `||`, a route matched by a prefix, …) are drawn dashed and labeled with the reason.
+- **Analysis**: functions with the same structure (or similar above a threshold) side by side, call cycles (mutual recursion) and import cycles, filterable by feature — optionally checked by Jev. The side panel of the selected function also shows its signature and the duplicates and cycles it belongs to.
+- **Types**: every interface, type alias, enum and field-only class (DTO) with its fields, what it is built from and where it is used (parameter, return, props, field, inside a body). Filter by name, field, kind or feature, or show only types nothing uses.
+  Duplicates lists types with the same or nearly the same fields, across repos, with a field-by-field comparison.
+  Contracts (workspaces) compares each matched HTTP call with its NestJS handler: body against the `@Body()` DTO, query against `@Query()`, and the expected response against the return type. It also flags a response that is an array on one side only, and required DTO fields the caller's type marks optional.
+  The return type is compared as written: if an interceptor wraps every response (e.g. `{ data: … }`), the caller's cast must already unwrap it (`res.data.data as T`) to match.
 - **Open in your editor** (VS Code, Cursor, WebStorm, IntelliJ, Zed), doc-comment tooltips, English / Korean, light / dark.
 
 It runs locally. Your code is never uploaded anywhere (see [Jev](#optional-classify-unmatched-files-with-jev) for the one opt-in exception).
@@ -148,7 +152,7 @@ Every build adds an **Analysis** tab:
 "analysis": { "minTokens": 50, "minSimilarity": 0.85, "verifyLimit": 100 }
 ```
 
-`--verify-duplicates` asks [TypeSafe Jev](https://docs.typesafe.ai/introduction) whether the top `verifyLimit` candidates really do the same job and shows its answer next to each. It sends the two **function bodies** (first 3,000 characters each), names and paths, so only use it on code you may send to that API. Answers share the `.atlas-cache/jev.json` cache.
+`--verify-duplicates` asks [TypeSafe Jev](https://docs.typesafe.ai/introduction) whether the top `verifyLimit` candidates really behave the same (same results for the same inputs, apart from names, constants or formatting) and shows its answer next to each. Answers below `classify.minConfidence` (default 0.6) are shown as *unsure* and are not counted as the same. It sends the two **function bodies** (first 3,000 characters each), names and paths, so only use it on code you may send to that API. Answers share the `.atlas-cache/jev.json` cache.
 
 ## Limits
 

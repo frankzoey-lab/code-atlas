@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { findTypeDuplicates } from './analyze/typeDups.js';
 import { classifyGraph, ClassifyStats } from './classify/jev.js';
 import { loadConfig, ResolvedConfig } from './config.js';
 import { finishAnalysis, FunctionPrint } from './analyze/index.js';
@@ -118,10 +119,11 @@ async function reportAnalysis(graph: AtlasGraph, prints: FunctionPrint[], config
   if (!jev.verify || !a.duplicates.length) return;
   const started = Date.now();
   try {
-    // workspace 에서 repo 마다 다르면 모델은 첫 repo, 개수는 가장 큰 값
+    // workspace 에서 repo 마다 다르면 모델은 첫 repo, 개수는 가장 큰 값, 신뢰도 기준은 가장 엄격한(큰) 값
     const model = configs[0].classify.model;
     const limit = Math.max(...configs.map((c) => c.analysis.verifyLimit));
-    const stats = await verifyDuplicates(a, prints, new Map(graph.nodes.map((n) => [n.id, n])), model, limit, {
+    const minConfidence = Math.max(...configs.map((c) => c.classify.minConfidence));
+    const stats = await verifyDuplicates(a, prints, new Map(graph.nodes.map((n) => [n.id, n])), model, limit, minConfidence, {
       repo: '', cacheDir: join(dirname(out), '.atlas-cache'), log: (line) => console.error(line),
     });
     console.error(t('cli.verifySummary', { ...stats, secs: secs(started) }));
@@ -145,6 +147,7 @@ async function buildRepo(repo: string, out: string): Promise<AtlasGraph> {
   const graph = found.graph;
   if (found.analysis) {
     graph.analysis = finishAnalysis([found.analysis], graph.edges, new Map(graph.nodes.map((n) => [n.id, n])), config.analysis);
+    if (graph.types) graph.types.duplicates = findTypeDuplicates(graph.types.decls, config.analysis.minSimilarity);
   }
   const { files, symbols, edges } = graph.meta;
   if (graph.meta.scope && files === 0) console.error(t('cli.scopeEmpty', { scope: graph.meta.scope }));
@@ -187,6 +190,10 @@ async function buildWorkspace(file: string, out: string): Promise<AtlasGraph> {
     }),
   );
   for (const n of unmatched) console.error(t('cli.unmatched', { name: n.name, note: (n.notes ?? []).map((m) => tm(m)).join(' · ') }));
+  const contracts = graph.types?.contracts ?? [];
+  if (contracts.length) {
+    console.error(t('cli.contracts', { checked: contracts.length, mismatched: contracts.filter((c) => c.missing.length || c.extra.length || c.array).length }));
+  }
   await reportAnalysis(graph, prints, repos.length ? repos.map((r) => r.config) : [loadConfig()], out);
   return graph;
 }
