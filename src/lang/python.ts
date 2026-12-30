@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { cleanComment } from '../extract/symbols.js';
-import { CallRef, ClassDecl, clipSignature, eachKid, emptyUnit, Expr, field, FileUnit, FnDecl, kids, LanguageSpec, Locals, Modules, operands, ReadContext, SyntaxNode } from './spec.js';
+import { CallRef, ClassDecl, clipSignature, eachKid, emptyUnit, Expr, field, FileUnit, fromInside, FnDecl, kids, LanguageSpec, Locals, Modules, operands, ReadContext, SyntaxNode } from './spec.js';
 
 interface Ctx {
   scope: string[];
@@ -36,6 +36,9 @@ function typeName(node: SyntaxNode | undefined): string | undefined {
   }
 }
 
+/** 이어진 호출의 한 단계 안쪽 식 */
+const inner = (n: SyntaxNode) => (n.type === 'call' ? field(n, 'function') : n.type === 'attribute' ? field(n, 'object') : undefined);
+
 function read(root: SyntaxNode, rc: ReadContext): FileUnit {
   const unit = emptyUnit(rc.rel, root.hasError);
   const typed = (node: SyntaxNode | undefined): Expr | undefined => {
@@ -58,8 +61,14 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
     return { form: 'member', name: field(fn, 'attribute')!.text, on: exprOf(field(fn, 'object'), ctx) };
   }
 
+  const solved = new Map<number, Expr | undefined>();
   function exprOf(node: SyntaxNode | undefined, ctx: Ctx): Expr | undefined {
     if (!node) return undefined;
+    if (!solved.has(node.id)) solved.set(node.id, exprOfNew(node, ctx));
+    return solved.get(node.id);
+  }
+
+  function exprOfNew(node: SyntaxNode, ctx: Ctx): Expr | undefined {
     switch (node.type) {
       case 'identifier': return ctx.locals?.has(node.text) ? ctx.locals.get(node.text) : { k: 'name', name: node.text };
       case 'attribute': {
@@ -71,7 +80,7 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
       case 'await': case 'parenthesized_expression': return exprOf(kids(node)[0], ctx);
       case 'call': {
         const name = field(node, 'function')?.text;
-        if (name === 'super') return ctx.cls?.bases[0] ? { k: 'type', name: ctx.cls.bases[0] } : undefined;
+        if (name === 'super') return { k: 'super' };
         if (name === 'cast' || name === 'typing.cast') return typed(kids(field(node, 'arguments')!)[0]);
         const call = callRef(node, ctx);
         return call && { k: 'call', call };
@@ -133,8 +142,11 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
     // 함수 안의 함수는 바깥 함수의 일부다 (데코레이터 wrapper · 클로저)
     const nested = !!ctx.fn;
     let inner = ctx;
-    if (nested) ctx.locals!.set(name, undefined);
-    else {
+    if (nested) {
+      ctx.locals!.set(name, undefined);
+      // 안쪽 함수의 변수는 바깥을 가릴 뿐 바꾸지 않는다
+      inner = { ...ctx, locals: new Locals(ctx.locals) };
+    } else {
       const fn: FnDecl = {
         name, label: name, scope: ctx.scope, file: rc.rel, line: node.startPosition.row + 1, doc: docstring(body),
         ...(ctx.cls ? { owner: ctx.cls } : {}), min: 0, max: Infinity, returns: typeName(ret),
@@ -183,7 +195,12 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
       case 'function_definition': return addFunction(node, ctx, []);
       case 'decorated_definition': {
         const decorators = kids(node).filter((c) => c.type === 'decorator');
-        for (const d of decorators) walk(d, ctx);
+        for (const d of decorators) {
+          // @login: 정의할 때 decorator 함수가 불린다. @x.setter 는 property 의 일부다
+          const target = kids(d)[0];
+          if (target?.type === 'identifier' || (target?.type === 'attribute' && !/\.(setter|getter|deleter)$/.test(target.text))) passed(target, ctx);
+          else walk(d, ctx);
+        }
         const def = field(node, 'definition')!;
         if (def.type === 'function_definition') addFunction(def, ctx, decorators.map((d) => d.text.slice(1).trim()));
         else walk(def, ctx);
@@ -211,23 +228,31 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
       // 원소보다 for 절의 변수를 먼저 안다
       case 'list_comprehension': case 'set_comprehension': case 'dictionary_comprehension': case 'generator_expression': {
         const all = kids(node);
-        for (const c of all.filter((x) => x.type === 'for_in_clause')) walk(c, ctx);
-        for (const c of all.filter((x) => x.type !== 'for_in_clause')) walk(c, ctx);
+        const inner = ctx.locals ? { ...ctx, locals: new Locals(ctx.locals) } : ctx;
+        for (const c of all.filter((x) => x.type === 'for_in_clause')) walk(c, inner);
+        for (const c of all.filter((x) => x.type !== 'for_in_clause')) walk(c, inner);
         return;
       }
       case 'lambda': {
         const params = field(node, 'parameters');
-        if (params && ctx.locals) for (const p of kids(params)) addParam(p, ctx);
+        const inner = { ...ctx, locals: new Locals(ctx.locals) };
+        if (params) for (const p of kids(params)) addParam(p, inner);
         const body = field(node, 'body');
-        if (body) walk(body, ctx);
+        if (body) walk(body, inner);
         return;
       }
-      case 'call': {
+      case 'call': for (fromInside(node, inner, (n) => exprOf(n, ctx)); ;) {
         emit(callRef(node, ctx), ctx);
         // Depends(get_db): FastAPI 가 불러 준다
         const args = field(node, 'arguments');
         if (/(^|\.)(Depends|Security)$/.test(field(node, 'function')?.text ?? '') && args) passed(kids(args)[0], ctx);
-        break;
+        if (args) walk(args, ctx);
+        // 이어진 호출(a.b().c())은 재귀 없이 다음 호출이나 이어지지 않은 식까지 내려간다
+        let next = inner(node);
+        while (next && next.type === 'attribute') next = inner(next);
+        if (next?.type === 'call') { node = next; continue; }
+        if (next) walk(next, ctx);
+        return;
       }
       case 'keyword_argument': {
         const value = field(node, 'value');
@@ -281,7 +306,9 @@ function modules(units: Map<string, FileUnit>): Modules {
     } else {
       const roots: string[] = [];
       for (let dir = posix.dirname(from); dir !== '.'; dir = posix.dirname(dir)) roots.push(dir);
-      found = [...roots, ...ROOTS].map((r) => fileAt(r ? `${r}/${path}` : path)).find((f) => f && f !== from);
+      // package(__init__.py 가 있는 폴더) 안의 옆 파일은 절대 import 로 닿지 않는다. app/redis.py 가 있어도 import redis 는 외부 패키지다
+      const open = [...roots, ...ROOTS].filter((d) => !d || !units.has(`${d}/__init__.py`));
+      found = open.map((r) => fileAt(r ? `${r}/${path}` : path)).find((f) => f && f !== from);
       if (!found && path.includes('/')) {
         const all = byTail.get(path) ?? [];
         if (all.length === 1) found = all[0];

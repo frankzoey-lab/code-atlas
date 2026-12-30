@@ -1,4 +1,4 @@
-import { CallRef, ClassDecl, clipSignature, eachKid, emptyUnit, Expr, field, FileUnit, FnDecl, kids, LanguageSpec, Locals, Modules, operands, ReadContext, SyntaxNode } from './spec.js';
+import { CallRef, ClassDecl, clipSignature, eachKid, emptyUnit, Expr, field, FileUnit, fromInside, FnDecl, kids, LanguageSpec, Locals, Modules, operands, ReadContext, SyntaxNode } from './spec.js';
 
 interface Ctx {
   scope: string[];
@@ -12,6 +12,9 @@ const WRAPPERS = new Set(['Task', 'ValueTask', 'Nullable', 'Lazy', 'UniTask', 'A
 const COLLECTIONS = new Set(['List', 'IList', 'IReadOnlyList', 'IEnumerable', 'IAsyncEnumerable', 'ICollection', 'IReadOnlyCollection', 'HashSet', 'ISet', 'Queue', 'Stack', 'LinkedList', 'SortedSet',
   'Dictionary', 'IDictionary', 'IReadOnlyDictionary', 'SortedDictionary', 'ConcurrentDictionary', 'ConcurrentQueue', 'ConcurrentBag', 'Collection', 'ObservableCollection', 'ImmutableArray', 'ImmutableList', 'Span', 'ReadOnlySpan']);
 const BLOCK = /^(block|for_statement|using_statement|catch_clause|switch_section)$/;
+/** 컬렉션에서 원소 하나를 꺼내는 메서드 · 컬렉션을 그대로 돌려주는 메서드 */
+const PICKS = /^(First|Last|Single|ElementAt)(OrDefault)?(Async)?$|^(Find|FindLast|Peek|Pop|Dequeue|MinBy|MaxBy)$/;
+const KEEPS = /^(Where|OrderBy|OrderByDescending|ThenBy|ThenByDescending|ToList|ToArray|ToHashSet|AsEnumerable|Reverse|Take|TakeWhile|Skip|SkipWhile|Distinct|Concat|Union|Except|Append|Prepend|FindAll)(Async)?$/;
 const TYPES = /^(class|struct|interface|record|record_struct)_declaration$/;
 
 /** 타입 노드 → class 이름 하나. 컬렉션은 `원소[]` */
@@ -36,6 +39,20 @@ function typeName(node: SyntaxNode | undefined): string | undefined {
   }
 }
 
+/** 프로젝트 전체에 여는 using 앞에 붙인다 */
+const GLOBAL = 'global ';
+
+/** 이어진 호출의 한 단계 안쪽 식 */
+const inner = (n: SyntaxNode): SyntaxNode | undefined => {
+  switch (n.type) {
+    case 'invocation_expression': return field(n, 'function');
+    case 'member_access_expression': return field(n, 'expression');
+    case 'conditional_access_expression': return field(n, 'condition');
+    case 'parenthesized_expression': case 'await_expression': return kids(n)[0];
+    default: return undefined;
+  }
+};
+
 function read(root: SyntaxNode, rc: ReadContext): FileUnit {
   const unit = emptyUnit(rc.rel, root.hasError);
   /** 지금 안에 있는 제네릭의 타입 매개변수 */
@@ -43,6 +60,11 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
   const typed = (node: SyntaxNode | undefined): Expr | undefined => {
     const name = typeName(node);
     return name && !generics.includes(name.replace(/(\[\])+$/, '')) ? { k: 'type', name } : undefined;
+  };
+  /** 제네릭 매개변수(T)가 아닌 타입 이름 */
+  const plainType = (node: SyntaxNode | undefined) => {
+    const t = typed(node);
+    return t?.k === 'type' ? t.name : undefined;
   };
   const enter = (node: SyntaxNode) => {
     const params = kids(node).find((c) => c.type === 'type_parameter_list');
@@ -91,11 +113,18 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
     return inner && (/s$|sIn(Children|Parent)$|sByType$/.test(name.text) ? `${inner}[]` : inner);
   }
 
+  const solved = new Map<number, Expr | undefined>();
   function exprOf(node: SyntaxNode | undefined, ctx: Ctx): Expr | undefined {
     if (!node) return undefined;
+    // this · base 는 이름 없는 노드라 id 로 기억해도 같은 값이다
+    if (!solved.has(node.id)) solved.set(node.id, exprOfNew(node, ctx));
+    return solved.get(node.id);
+  }
+
+  function exprOfNew(node: SyntaxNode, ctx: Ctx): Expr | undefined {
     switch (node.type) {
       case 'this': return { k: 'self' };
-      case 'base': return ctx.cls?.bases[0] ? { k: 'type', name: ctx.cls.bases[0] } : undefined;
+      case 'base': return { k: 'super' };
       case 'identifier': return ctx.locals?.has(node.text) ? ctx.locals.get(node.text) : { k: 'name', name: node.text };
       case 'generic_name': case 'predefined_type': return typed(node);
       case 'parenthesized_expression': case 'await_expression': case 'postfix_unary_expression': return exprOf(kids(node)[0], ctx);
@@ -115,8 +144,12 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
       case 'string_literal': case 'interpolated_string_expression': case 'verbatim_string_literal': return { k: 'type', name: 'System.string' };
       case 'invocation_expression': {
         const call = callRef(node, ctx);
-        const fallback = typeArgOf(node);
-        return call && { k: 'call', call, ...(fallback && !generics.includes(fallback) ? { fallback: { k: 'type' as const, name: fallback } } : {}) };
+        if (!call) return undefined;
+        const arg = typeArgOf(node);
+        const fallback: Expr | undefined = arg && !generics.includes(arg) ? { k: 'type', name: arg }
+          : call.on && PICKS.test(call.name) ? { k: 'item', of: call.on }
+            : call.on && KEEPS.test(call.name) ? call.on : undefined;
+        return { k: 'call', call, ...(fallback ? { fallback } : {}) };
       }
       default: return undefined;
     }
@@ -158,7 +191,12 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
         const decl = kids(m).find((c) => c.type === 'variable_declaration');
         if (decl) for (const v of declarators(decl)) cls.fields.set(v.name, typed(field(decl, 'type')));
       } else if (m.type === 'property_declaration') cls.fields.set(field(m, 'name')!.text, typed(field(m, 'type')));
-      else if (m.type === 'method_declaration' && !field(m, 'body')) cls.protos.set(field(m, 'name')!.text, typeName(field(m, 'returns')));
+      else if (m.type === 'method_declaration' && !field(m, 'body')) {
+        const depth = generics.length;
+        enter(m);
+        cls.protos.set(field(m, 'name')!.text, plainType(field(m, 'returns')));
+        generics.length = depth;
+      }
     };
     members.forEach(collect);
     for (const m of members) walk(m, inner);
@@ -180,11 +218,13 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
     else {
       const variadic = /\bparams\s/.test(params?.text ?? '');
       const first = list[0];
-      const extension = first && /^this\b/.test(first.text);
+      const self = first && /^this\b/.test(first.text) ? typeName(field(first, 'type')) ?? '' : undefined;
+      // this T · this IEnumerable<T>
+      const extension = self !== undefined && generics.includes(self.replace(/(\[\])+$/, '')) ? (self.endsWith('[]') ? '[]' : '') : self;
       const fn: FnDecl = {
         name, label: name, scope: ctx.scope, file: rc.rel, line: node.startPosition.row + 1, doc: rc.docAbove(node.startPosition.row),
-        ...(ctx.cls ? { owner: ctx.cls } : {}), ...(extension ? { extension: true } : {}),
-        min: list.filter((p) => !/=/.test(p.text)).length, max: variadic ? Infinity : list.length, returns: typeName(returns),
+        ...(ctx.cls ? { owner: ctx.cls } : {}), ...(extension !== undefined ? { extension } : {}),
+        min: list.filter((p) => !/=/.test(p.text)).length, max: variadic ? Infinity : list.length, returns: plainType(returns),
         signature: clipSignature(`${params?.text ?? '()'}${returns ? `: ${returns.text}` : ''}`), print: rc.print(node),
       };
       unit.fns.push(fn);
@@ -210,7 +250,11 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
     switch (node.type) {
       case 'using_directive': {
         const target = kids(node).at(-1)!.text;
-        if (!field(node, 'name') && !/^using\s+static\b/.test(node.text.replace(/^global\s+/, ''))) unit.usings.push(target);
+        const [, global, isStatic] = /^(global\s+)?using\s+(static\s)?/.exec(node.text) ?? [];
+        const alias = field(node, 'name')?.text;
+        if (alias) {
+          if (/^[\w.]+$/.test(target)) unit.aliases.push({ name: alias, scope: [], to: target.split('.').join('::'), fileOnly: !global });
+        } else (isStatic ? unit.statics : unit.usings).push(`${global ? GLOBAL : ''}${isStatic ? target.split('.').join('::') : target}`);
         return;
       }
       case 'namespace_declaration': {
@@ -261,7 +305,27 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
         return;
       }
       case 'binary_expression': for (const c of operands(node)) walk(c, ctx); return;
-      case 'invocation_expression': emit(callRef(node, ctx), ctx); break;
+      case 'invocation_expression': {
+        fromInside(node, inner, (n) => exprOf(n, ctx));
+        // 이어진 호출은 재귀 없이 바깥부터 하나씩
+        let cur: SyntaxNode | undefined = node;
+        for (let next = cur; next; next = inner(next)!) {
+          cur = next;
+          if (next.type !== 'invocation_expression') continue;
+          emit(callRef(next, ctx), ctx);
+          const args = field(next, 'arguments');
+          if (args) walk(args, ctx);
+        }
+        if (cur !== node) walk(cur, ctx);
+        return;
+      }
+      case 'argument': {
+        // AddListener(OnClick): 같은 class 의 메서드를 넘겨 나중에 불리게 한다
+        const value = kids(node).at(-1);
+        const name = value?.type === 'member_access_expression' && field(value, 'expression')?.type === 'this' ? field(value, 'name') : value;
+        if (name?.type === 'identifier' && kids(node).length === 1 && !ctx.locals?.has(name.text)) emit({ form: 'plain', name: name.text, handed: true }, ctx);
+        break;
+      }
       case 'object_creation_expression': {
         const name = typeName(field(node, 'type'));
         if (name) emit({ form: 'new', name }, ctx);
@@ -295,9 +359,12 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
 }
 
 function modules(units: Map<string, FileUnit>): Modules {
-  // global using 은 프로젝트 전체에 적용된다
+  // global using 은 어느 파일에 적어도 프로젝트 전체에 적용된다
+  const shared = (list: (u: FileUnit) => string[]) => [...units.values()].flatMap((u) => list(u).filter((x) => x.startsWith(GLOBAL)).map((x) => x.slice(GLOBAL.length)));
+  const everywhere = shared((u) => u.usings);
+  const everywhereStatic = shared((u) => u.statics);
   const open = new Map([...units].map(([rel, u]): [string, Set<string>] => {
-    const all = new Set(u.usings);
+    const all = new Set([...u.usings, ...everywhere]);
     for (const ns of u.namespaces) ns.split('.').forEach((_, i, parts) => all.add(parts.slice(0, i + 1).join('.')));
     return [rel, all];
   }));
@@ -308,6 +375,7 @@ function modules(units: Map<string, FileUnit>): Modules {
     },
     // using 은 파일이 아니라 namespace 를 연다. 파일 간선은 호출로만 만든다
     imports: () => [],
+    statics: (rel) => [...units.get(rel)!.statics.filter((x) => !x.startsWith(GLOBAL)), ...everywhereStatic],
   };
 }
 

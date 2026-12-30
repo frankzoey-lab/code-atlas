@@ -81,6 +81,122 @@ describe('C++ 연결 규칙', () => {
   });
 });
 
+describe('Python 연결 규칙', () => {
+  const run = async (files: Record<string, string>, from: string) => callsOf((await inline(files)).graph, from).map((c) => c.replace('s:', ''));
+
+  it('파일이 다르면 이름이 같아도 다른 class 다', async () => {
+    const files = {
+      'app/__init__.py': '', 'app/models.py': 'class User:\n    def save(self): pass', 'app/schemas.py': 'class User:\n    a: int\n    b: int\n    def dump(self): pass',
+      'app/x.py': 'from . import models, schemas\ndef f():\n    models.User(1)\ndef g(u: models.User):\n    u.save()\n    u.dump()',
+    };
+    expect(await run(files, 's:app/x.py#f')).toEqual(['app/models.py#User']);
+    expect(await run(files, 's:app/x.py#g')).toEqual(['app/models.py#User.save']);
+  });
+
+  it('밖의 class 를 상속해 모르는 메서드를 이름만 같은 남의 class 에서 가져오지 않고, 이름이 같은 부모는 따라간다', async () => {
+    const files = {
+      'a.py': 'from ext import Ext\nclass Handler(Ext):\n    def go(self): self.close_all()', 'b.py': 'class Handler:\n    def close_all(self): pass',
+      'base.py': 'class Repo:\n    def q(self): pass\nclass User:\n    def __init__(self): self.repo = Repo()\n    def hi(self): pass',
+      'c.py': 'from base import User as BaseUser\nclass User(BaseUser):\n    def go(self):\n        self.hi()\n        self.repo.q()',
+    };
+    expect(await run(files, 's:a.py#Handler.go')).toEqual([]);
+    expect(await run(files, 's:c.py#User.go')).toEqual(['base.py#Repo.q', 'base.py#User.hi']);
+  });
+
+  it('안쪽 함수 · 컴프리헨션 · lambda 의 변수는 바깥을 바꾸지 않고, 전역 이름은 self 필드가 아니다', async () => {
+    const files = { 'a.py': `class A:
+    def run(self): pass
+class B:
+    def run(self): pass
+client = A()
+def f():
+    c = A()
+    def inner(c: B):
+        c = B()
+    [c for c in range(3)]
+    k = lambda c: c
+    c.run()
+class S:
+    def __init__(self): self.client = B()
+    def g(self): client.run()` };
+    expect(await run(files, 's:a.py#f')).toEqual(['a.py#A', 'a.py#A.run', 'a.py#B']);
+    expect(await run(files, 's:a.py#S.g')).toEqual(['a.py#A.run']);
+  });
+
+  it('package 안의 옆 파일은 같은 이름의 외부 패키지를 가리지 않는다', async () => {
+    const { graph } = await inline({ 'proj/__init__.py': '', 'proj/celery.py': 'from celery import Celery\nfrom proj import tasks\ndef shared_task(f): pass', 'proj/tasks.py': 'from celery import shared_task\n@shared_task\ndef t(): pass' });
+    expect(graph.edges.filter((e) => e.source === 'f:proj/tasks.py')).toEqual([]);
+  });
+
+  it('모듈을 거친 재수출 함수 · 전역 객체, decorator, 둘째 부모의 super()', async () => {
+    const files = {
+      'utils/__init__.py': 'from .h import helper', 'utils/h.py': 'def helper(): pass',
+      'crud/__init__.py': 'from .u import user', 'crud/u.py': 'class Crud:\n    def get(self): pass\nuser = Crud()',
+      'm.py': `import utils, crud
+def login(f): return f
+@login
+def f():
+    utils.helper()
+    crud.user.get()
+class A: pass
+class B:
+    def other(self): pass
+class C(A, B):
+    def other(self): super().other()`,
+    };
+    expect(await run(files, 's:m.py#f')).toEqual(['crud/u.py#Crud.get', 'utils/h.py#helper']);
+    expect(await run(files, 'f:m.py')).toEqual(['m.py#login']);
+    expect(await run(files, 's:m.py#C.other')).toEqual(['m.py#B.other']);
+  });
+});
+
+describe('C# 연결 규칙', () => {
+  const run = async (files: Record<string, string>, from: string) => callsOf((await inline(files)).graph, from).map((c) => c.replace('s:', ''));
+
+  it('확장 메서드는 인자 수와 수신자 타입이 맞을 때만', async () => {
+    const files = { 'a.cs': `using System.Collections.Generic;
+static class Ext {
+  public static bool Contains(this string s, string x, int mode) => true;
+  public static void Clear(this Transform t) { }
+  public static string Truncate(this string s, int n) => s;
+  public static int Total(this IEnumerable<string> xs) => 0;
+}
+class C {
+  List<string> names; Transform tr; string title;
+  void Wrong(double d) { names.Contains("a"); names.Clear(); Math.Truncate(d); }
+  void Right(object o) { tr.Clear(); title.Truncate(3); names.Total(); o.Prop.Truncate(1); }
+}` };
+    expect(await run(files, 's:a.cs#C.Wrong')).toEqual([]);
+    expect(await run(files, 's:a.cs#C.Right')).toEqual(['a.cs#Ext.Clear', 'a.cs#Ext.Total', 'a.cs#Ext.Truncate']);
+  });
+
+  it('global using · using static · using 별칭', async () => {
+    const files = {
+      'G.cs': 'global using Lib;', 'lib.cs': 'namespace Lib; public class Foo { public void Bar() {} } public static class H { public static void Help() {} } public static class E { public static void Ext(this Foo f) {} }',
+      'a.cs': 'using static Lib.H;\nusing Al = Lib.Foo;\nnamespace App;\nclass C { void M(Foo f) { f.Bar(); f.Ext(); } void N() { Help(); var a = new Al(); a.Bar(); } }',
+    };
+    expect(await run(files, 's:a.cs#App.C.M')).toEqual(['lib.cs#Lib.E.Ext', 'lib.cs#Lib.Foo.Bar']);
+    expect(await run(files, 's:a.cs#App.C.N')).toEqual(['lib.cs#Lib.Foo', 'lib.cs#Lib.Foo.Bar', 'lib.cs#Lib.H.Help']);
+  });
+
+  it('LINQ 로 꺼낸 원소 · 제네릭 반환 · 넘긴 메서드', async () => {
+    const files = { 'a.cs': `class Foo { public void Bar() {} } class Zed { public void Bar() {} }
+class Repo { public T Get<T>() { return default; } }
+class C {
+  List<Foo> xs; Dictionary<int, Foo> d; Repo repo; Button button;
+  void A() { xs.FirstOrDefault(x => true)?.Bar(); }
+  void B() { var f = xs.Where(x => true).ToList().First(); f.Bar(); }
+  void D() { foreach (var f in d.Values) f.Bar(); }
+  void E() { repo.Get<Foo>().Bar(); }
+  void F() { button.onClick.AddListener(OnClick); }
+  void OnClick() {}
+}` };
+    for (const m of ['A', 'B', 'D']) expect(await run(files, `s:a.cs#C.${m}`)).toEqual(['a.cs#Foo.Bar']);
+    expect(await run(files, 's:a.cs#C.E')).toEqual(['a.cs#Foo.Bar', 'a.cs#Repo.Get']);
+    expect(await run(files, 's:a.cs#C.F')).toEqual(['a.cs#C.OnClick']);
+  });
+});
+
 describe('읽기 어려운 repo', () => {
   it('깊은 식 · 아주 긴 줄이 있어도 끝까지, 제때 읽는다', async () => {
     const deep = Array.from({ length: 6000 }, () => 'one()').join(' + ');
@@ -94,6 +210,21 @@ describe('읽기 어려운 repo', () => {
     expect(graph.edges.find((e) => e.source === 's:b.py#total')?.count).toBe(6000);
     expect(languages.every((l) => !l.skipped.length)).toBe(true);
     expect(Date.now() - started).toBeLessThan(15_000);
+  }, 30_000);
+
+  it('길게 이어진 호출도 제때 푼다', async () => {
+    const started = Date.now();
+    const chain = (n: number, call: string) => call.repeat(n);
+    const { graph, languages } = await inline({
+      'a.cpp': `struct B { B* s() { return this; } B* next; void end() {} };\nvoid f(B* b) { b${chain(200, '->s()')}->end(); }\nvoid g(B* b) { b${chain(200, '->next')}->end(); }`,
+      'a.cs': `class Q { public Q S() => this; void F(Q q) { q${chain(1500, '.S()')}; } }`,
+      'a.py': `class Q:\n    def s(self) -> "Q": return self\ndef f(q: Q):\n    q${chain(1500, '.s()')}`,
+    });
+    expect(languages.every((l) => !l.skipped.length)).toBe(true);
+    expect(callsOf(graph, 's:a.cpp#f')).toEqual(['s:a.cpp#B.end', 's:a.cpp#B.s']);
+    expect(callsOf(graph, 's:a.cpp#g')).toEqual(['s:a.cpp#B.end']);
+    expect(callsOf(graph, 's:a.cs#Q.F')).toEqual(['s:a.cs#Q.S']);
+    expect(Date.now() - started).toBeLessThan(10_000);
   }, 30_000);
 
   it('읽다가 실패한 파일은 빼고 알린다', async () => {

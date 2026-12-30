@@ -10,6 +10,8 @@ export type SyntaxTree = Tree;
  */
 export type Expr =
   | { k: 'self' }
+  /** 부모 class (`super()` · `base`) */
+  | { k: 'super' }
   | { k: 'type'; name: string }
   /** 지역 변수가 아닌 이름: 필드 · class · 가져온 이름 */
   | { k: 'name'; name: string }
@@ -31,6 +33,8 @@ export interface CallRef {
   global?: boolean;
   /** member: 점 앞의 값 */
   on?: Expr;
+  /** 부르는 것이 아니라 메서드를 값으로 넘긴다. 같은 class 의 메서드일 때만 잇는다 */
+  handed?: boolean;
   /** 인자 수. 펼침(...)이 있으면 undefined */
   argc?: number;
 }
@@ -68,8 +72,8 @@ export interface FnDecl extends Decl {
   returns?: string;
   /** 이 파일(과 이 파일을 include 한 곳)에서만 보인다 (static · 익명 namespace) */
   local?: boolean;
-  /** 첫 매개변수의 메서드처럼 부른다 (C# 확장 메서드) */
-  extension?: boolean;
+  /** C# 확장 메서드의 `this` 매개변수 타입. 제네릭이면 빈 문자열 */
+  extension?: string;
   signature?: string;
   /** 중복 비교용 지문 (id 는 driver 가 채운다) */
   print?: FunctionPrint;
@@ -86,6 +90,8 @@ export interface Alias {
   name: string;
   scope: string[];
   to: string;
+  /** 적은 파일 안에서만 통한다 (C# using) */
+  fileOnly?: boolean;
 }
 
 /** 이 파일에서 쓰는 이름 → 다른 모듈(의 이름). name 이 없으면 모듈 자체 */
@@ -115,6 +121,8 @@ export interface FileUnit {
   aliases: Alias[];
   /** `using namespace a::b;` · `using a::f;` */
   usings: string[];
+  /** C# `using static A.B;` */
+  statics: string[];
   /** 문법을 다 읽지 못했다 */
   broken: boolean;
 }
@@ -148,6 +156,16 @@ export function operands(node: SyntaxNode): SyntaxNode[] {
   return out.reverse();
 }
 
+/**
+ * `a.b().c()…` 처럼 앞으로 길게 이어진 식을 안쪽부터 풀어 둔다. 재귀로 한 번에 내려가면 stack 이 넘친다.
+ * inner 는 한 단계 안쪽 식, visit 은 결과를 기억하는 함수여야 한다
+ */
+export function fromInside(node: SyntaxNode, inner: (n: SyntaxNode) => SyntaxNode | undefined, visit: (n: SyntaxNode) => void) {
+  const spine: SyntaxNode[] = [];
+  for (let cur: SyntaxNode | undefined = node; cur; cur = inner(cur)) spine.push(cur);
+  if (spine.length > 40) for (let i = spine.length - 1; i > 0; i--) visit(spine[i]);
+}
+
 export type Reach = 'yes' | 'maybe' | 'no';
 
 /** 모든 파일을 읽은 뒤 파일 사이 관계를 답한다 */
@@ -158,6 +176,8 @@ export interface Modules {
   imports(rel: string): string[];
   /** 가져온 이름이 가리키는 파일과 이름 */
   binding?(rel: string, name: string): { file: string; name?: string } | undefined;
+  /** 이 파일에 열린 `using static` (전역 using 포함) */
+  statics?(rel: string): string[];
   /** 타입을 모르는 값의 메서드를 이름만으로 추정해도 될 만큼 import 로 이어진 파일인지 */
   related?(from: string, to: string): boolean;
 }
@@ -209,7 +229,7 @@ export interface LanguageSpec {
 }
 
 export function emptyUnit(rel: string, broken: boolean): FileUnit {
-  return { rel, classes: [], fns: [], protos: [], calls: [], imports: [], bindings: new Map(), stars: [], globals: new Map(), forwards: new Set(), namespaces: new Set(), aliases: [], usings: [], broken };
+  return { rel, classes: [], fns: [], protos: [], calls: [], imports: [], bindings: new Map(), stars: [], globals: new Map(), forwards: new Set(), namespaces: new Set(), aliases: [], usings: [], statics: [], broken };
 }
 
 /** null 이 섞이지 않은 자식 목록 */

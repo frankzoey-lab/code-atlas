@@ -6,6 +6,13 @@ export type Resolved =
   | 'ambiguous'
   | 'external';
 
+/** 타입 이름과 그 이름이 적힌 자리 */
+interface Named {
+  name: string;
+  file: string;
+  scope: string[];
+}
+
 interface ClassRef {
   key: string;
   /** partial class 처럼 나눠 적은 선언 전부 */
@@ -43,7 +50,7 @@ const within = (scope: string[], path: string[]) => {
 };
 
 /** 이보다 길게 이어진 식(`a.b().c()…`)은 타입을 따라가지 않는다 */
-const MAX_DEPTH = 60;
+const MAX_DEPTH = 300;
 
 const endsWith = (scope: string[], path: string[]) => path.length <= scope.length && path.every((p, i) => scope[scope.length - path.length + i] === p);
 
@@ -71,13 +78,13 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
   const aliases = new Map<string, (Alias & { file: string })[]>();
   for (const u of units.values()) for (const a of u.aliases) push(aliases, a.name, { ...a, file: u.rel });
   /** 별칭을 풀어 원래 타입 이름과 그 이름이 적힌 자리로 (`FooPtr` → `Foo*`) */
-  function expand(t: { name: string; file: string; scope: string[] }): { name: string; file: string; scope: string[] } {
+  function expand(t: Named): Named {
     let cur = t;
     for (let i = 0; i < 5; i++) {
       const [, base, suffix] = /^(.*?)((?:\*|\[\])*)$/.exec(cur.name)!;
       const path = base.split('::');
       const name = path.pop()!;
-      const seen = (aliases.get(name) ?? []).filter((a) => within(a.scope, path) && modules.reach(cur.file, a.file, 'class') === 'yes');
+      const seen = (aliases.get(name) ?? []).filter((a) => within(a.scope, path) && (!a.fileOnly || a.file === cur.file) && modules.reach(cur.file, a.file, 'class') === 'yes');
       // 같은 파일에 그 이름의 class 가 있으면 별칭이 아니다
       if (!seen.length || classes.get(name)?.some((c) => c.file === cur.file)) return cur;
       const [to, other] = nearest(seen, (a) => near(a.scope, cur.scope));
@@ -97,7 +104,7 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
     } else push(functions, f.name, f);
   }
   const extensions = new Map<string, FnDecl[]>();
-  for (const u of units.values()) for (const f of u.fns) if (f.extension) push(extensions, f.name, f);
+  for (const u of units.values()) for (const f of u.fns) if (f.extension !== undefined) push(extensions, f.name, f);
   const declaredIn = new Map<string, Set<string>>();
   for (const u of units.values()) for (const p of u.protos) {
     const k = keyOf(p.scope, p.name);
@@ -160,11 +167,16 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
     return { key, parts: pool, guesses: yes.length || units.get(file)?.forwards.has(name) ? [] : ['guess.name'] };
   }
 
-  const refOf = (c: ClassDecl): ClassRef => ({ key: keyOf(c.scope, c.name), parts: classAt.get(keyOf(c.scope, c.name))!, guesses: [] });
+  /** 이름이 같은 다른 파일의 class 는 나눠 적은 같은 class(partial)로 보일 때만 묶는다 */
+  const refOf = (c: ClassDecl): ClassRef => ({
+    key: keyOf(c.scope, c.name), parts: classAt.get(keyOf(c.scope, c.name))!.filter((x) => x.file === c.file || modules.reach(c.file, x.file, 'class') === 'yes'), guesses: [],
+  });
 
   function* lineage(ref: ClassRef, seen = new Set<string>()): Generator<ClassRef> {
-    if (seen.has(ref.key)) return;
-    seen.add(ref.key);
+    // class User(models.User) 처럼 부모와 이름이 같을 수 있어 파일까지 본다
+    const id = `${ref.key}|${ref.parts[0].file}`;
+    if (seen.has(id)) return;
+    seen.add(id);
     yield ref;
     for (const part of ref.parts) for (const b of part.bases) {
       const base = findClass(b, part.file, part.scope);
@@ -172,14 +184,19 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
     }
   }
 
-  function findMethod(ref: ClassRef, name: string, argc: number | undefined): Resolved | undefined {
+  function findMethod(ref: ClassRef, name: string, argc: number | undefined, parentsOnly = false): Resolved | undefined {
+    let skip = parentsOnly;
     for (const at of lineage(ref)) {
+      if (skip) { skip = false; continue; }
       const defs = methods.get(`${at.key}\n${name}`);
       if (defs) {
         // 이름이 같은 다른 파일의 class 메서드가 섞이지 않게, 이 class 선언이 보이는 정의만
-        const own = defs.filter((d) => at.parts.some((p) => p.file === d.file || modules.reach(d.file, p.file, 'class') === 'yes'));
-        const picked = pick(own.length ? own : defs, argc, at.guesses);
-        if (picked !== 'ambiguous') return picked;
+        const seen = (want: string) => defs.filter((d) => at.parts.some((p) => (p.file === d.file ? 'yes' : modules.reach(d.file, p.file, 'class')) === want));
+        const own = seen('yes');
+        const near = own.length ? own : seen('maybe');
+        const picked = near.length ? pick(near, argc, own.length ? at.guesses : [...at.guesses, 'guess.name']) : undefined;
+        if (picked && picked !== 'ambiguous') return picked;
+        if (!picked) continue;
       }
       // 본문이 없거나(순수 가상 · interface) 정의가 플랫폼별로 여럿이면 선언한 class 로 잇는다
       const part = at.parts.find((p) => p.protos.has(name));
@@ -200,75 +217,105 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
     }
   }
 
-  const visiting = new Set<Expr>();
   /** 값의 class. unknown: 타입을 모름, external: repo 밖 타입 */
   function typeOf(expr: Expr | undefined, file: string, scope: string[]): ClassRef | 'unknown' | 'external' {
-    if (!expr || visiting.has(expr) || visiting.size > MAX_DEPTH) return 'unknown';
-    visiting.add(expr);
+    if (!expr) return 'unknown';
+    return remember(types, expr, file, scope, 'unknown' as const, () => typeOfNew(expr, file, scope));
+  }
+
+  type Memo<T> = { done: WeakMap<Expr, Map<string, T>>; visiting: Set<Expr> };
+  const types: Memo<ClassRef | 'unknown' | 'external'> = { done: new WeakMap(), visiting: new Set() };
+  const names: Memo<Named | undefined> = { done: new WeakMap(), visiting: new Set() };
+  /** 같은 식을 여러 번 풀지 않는다. `a->b()->c()…` 는 한 단계마다 두 갈래라 기억하지 않으면 시간이 2^n 으로 는다 */
+  function remember<T>(memo: Memo<T>, expr: Expr, file: string, scope: string[], cut: T, compute: () => T): T {
+    const key = `${file}\n${scope.join('\n')}`;
+    const known = memo.done.get(expr);
+    if (known?.has(key)) return known.get(key)!;
+    if (memo.visiting.has(expr) || memo.visiting.size > MAX_DEPTH) return cut;
+    memo.visiting.add(expr);
     try {
-      switch (expr.k) {
-        case 'self': {
-          for (const self of enclosing(scope, file)) return self;
-          return 'unknown';
-        }
-        case 'type': return named(expr.name, file, scope);
-        case 'name': {
-          for (const self of enclosing(scope, file)) {
-            const viaField = fieldType(self, expr.name);
-            if (viaField) return viaField;
-          }
-          const bound = modules.binding?.(file, expr.name);
-          const at = bound?.name ? bound.file : file;
-          const globals = units.get(at)?.globals;
-          const target = bound?.name ?? expr.name;
-          if (globals?.has(target)) return typeOf(globals.get(target), at, []);
-          const dot = expr.name.lastIndexOf('.');
-          if (dot > 0 && !bound) return typeOf({ k: 'member', of: { k: 'name', name: expr.name.slice(0, dot) }, name: expr.name.slice(dot + 1) }, file, scope);
-          const cls = findClass(expr.name, file, scope);
-          if (cls) return cls === 'ambiguous' ? 'unknown' : cls;
-          // 가져왔지만 repo 안에서 못 찾은 이름(np · os)은 밖의 것이다
-          return units.get(file)?.bindings.has(expr.name) || spec.typeLike?.test(expr.name) ? 'external' : 'unknown';
-        }
-        case 'member': {
-          const of = typeOf(expr.of, file, scope);
-          if (typeof of === 'string') return of;
-          return fieldType(of, expr.name) ?? 'unknown';
-        }
-        case 'deref': {
-          const inner = typeNameOf(expr.of, file, scope);
-          return inner?.name.endsWith('*') ? named(inner.name.slice(0, -1), inner.file, inner.scope) : typeOf(expr.of, file, scope);
-        }
-        case 'item': {
-          const list = typeNameOf(expr.of, file, scope);
-          return list?.name.endsWith('[]') ? named(list.name.slice(0, -2), list.file, list.scope) : 'unknown';
-        }
-        case 'call': {
-          const r = resolve(expr.call, file, scope);
-          if (r === 'external') return expr.fallback ? typeOf(expr.fallback, file, scope) : 'external';
-          if (r === 'ambiguous') return 'unknown';
-          if (r.made) return r.made;
-          return r.returns ? named(r.returns, r.file, r.scope) : 'unknown';
-        }
-      }
+      const value = compute();
+      if (known) known.set(key, value);
+      else memo.done.set(expr, new Map([[key, value]]));
+      return value;
     } finally {
-      visiting.delete(expr);
+      memo.visiting.delete(expr);
+    }
+  }
+
+  /** `a.b.c` 로만 이은 식의 글 */
+  const dottedOf = (expr: Expr | undefined): string | undefined => {
+    const parts: string[] = [];
+    let cur = expr;
+    while (cur?.k === 'member') { parts.unshift(cur.name); cur = cur.of; }
+    return cur?.k === 'name' ? [cur.name, ...parts].join('.') : undefined;
+  };
+
+  function typeOfNew(expr: Expr, file: string, scope: string[]): ClassRef | 'unknown' | 'external' {
+    switch (expr.k) {
+      case 'self': {
+        for (const self of enclosing(scope, file)) return self;
+        return 'unknown';
+      }
+      case 'super': {
+        for (const self of enclosing(scope, file)) for (const at of lineage(self)) if (at !== self) return at;
+        return 'unknown';
+      }
+      case 'type': return named(expr.name, file, scope);
+      case 'name': {
+        if (spec.implicitSelf !== false) for (const self of enclosing(scope, file)) {
+          const viaField = fieldType(self, expr.name);
+          if (viaField) return viaField;
+        }
+        const bound = modules.binding?.(file, expr.name);
+        const at = bound?.name ? bound.file : file;
+        const globals = units.get(at)?.globals;
+        const target = bound?.name ?? expr.name;
+        if (globals?.has(target)) return typeOf(globals.get(target), at, []);
+        const dot = expr.name.lastIndexOf('.');
+        if (dot > 0 && !bound) return typeOf({ k: 'member', of: { k: 'name', name: expr.name.slice(0, dot) }, name: expr.name.slice(dot + 1) }, file, scope);
+        const cls = findClass(expr.name, file, scope);
+        if (cls) return cls === 'ambiguous' ? 'unknown' : cls;
+        // 가져왔지만 repo 안에서 못 찾은 이름(np · os)은 밖의 것이다
+        return units.get(file)?.bindings.has(expr.name) || spec.typeLike?.test(expr.name) ? 'external' : 'unknown';
+      }
+      case 'member': {
+        // 모듈 안의 전역 객체: crud.user
+        const path = modules.binding && dottedOf(expr);
+        if (path && modules.binding!(file, path)?.name) return typeOf({ k: 'name', name: path }, file, scope);
+        const of = typeOf(expr.of, file, scope);
+        if (typeof of === 'string') return of;
+        return fieldType(of, expr.name) ?? 'unknown';
+      }
+      case 'deref': {
+        const inner = typeNameOf(expr.of, file, scope);
+        return inner ? named(inner.name.replace(/\*$/, ''), inner.file, inner.scope) : typeOf(expr.of, file, scope);
+      }
+      case 'item': {
+        const list = typeNameOf(expr.of, file, scope);
+        return list?.name.endsWith('[]') ? named(list.name.slice(0, -2), list.file, list.scope) : 'unknown';
+      }
+      case 'call': {
+        const r = resolve(expr.call, file, scope);
+        if (r === 'external') return expr.fallback ? typeOf(expr.fallback, file, scope) : 'external';
+        if (r === 'ambiguous') return 'unknown';
+        if (r.made) return r.made;
+        if (r.returns) return named(r.returns, r.file, r.scope);
+        return expr.fallback ? typeOf(expr.fallback, file, scope) : 'unknown';
+      }
     }
   }
 
   /** 값의 타입 이름과 그 이름이 적힌 자리 (컬렉션의 원소 · 스마트 포인터 안의 값을 꺼내려고) */
-  function typeNameOf(expr: Expr | undefined, file: string, scope: string[]): { name: string; file: string; scope: string[] } | undefined {
-    if (!expr || naming.has(expr) || naming.size > MAX_DEPTH) return undefined;
-    naming.add(expr);
-    try {
+  function typeNameOf(expr: Expr | undefined, file: string, scope: string[]): Named | undefined {
+    if (!expr) return undefined;
+    return remember(names, expr, file, scope, undefined, () => {
       const found = writtenType(expr, file, scope);
       return found && expand(found);
-    } finally {
-      naming.delete(expr);
-    }
+    });
   }
-  const naming = new Set<Expr>();
 
-  function writtenType(expr: Expr, file: string, scope: string[]): { name: string; file: string; scope: string[] } | undefined {
+  function writtenType(expr: Expr, file: string, scope: string[]): Named | undefined {
     const inField = (ref: ClassRef, name: string) => {
       for (const at of lineage(ref)) {
         const part = at.parts.find((p) => p.fields.has(name));
@@ -279,7 +326,7 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
     switch (expr.k) {
       case 'type': return { name: expr.name, file, scope };
       case 'name': {
-        for (const self of enclosing(scope, file)) {
+        if (spec.implicitSelf !== false) for (const self of enclosing(scope, file)) {
           const found = inField(self, expr.name);
           if (found) return found.at;
         }
@@ -287,7 +334,10 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
       }
       case 'member': {
         const of = typeOf(expr.of, file, scope);
-        return typeof of === 'string' ? undefined : inField(of, expr.name)?.at;
+        if (typeof of !== 'string') return inField(of, expr.name)?.at;
+        // dictionary.Values 의 원소는 dictionary 의 원소와 같다
+        const list = expr.name === 'Values' ? typeNameOf(expr.of, file, scope) : undefined;
+        return list?.name.endsWith('[]') ? list : undefined;
       }
       case 'item': case 'deref': {
         const outer = typeNameOf(expr.of, file, scope);
@@ -298,7 +348,9 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
       case 'call': {
         const r = resolve(expr.call, file, scope);
         if (r === 'external') return typeNameOf(expr.fallback, file, scope);
-        return typeof r === 'string' || !r.returns ? undefined : { name: r.returns, file: r.file, scope: r.scope };
+        if (typeof r === 'string') return undefined;
+        if (r.returns) return { name: r.returns, file: r.file, scope: r.scope };
+        return r.made ? undefined : typeNameOf(expr.fallback, file, scope);
       }
       default: return undefined;
     }
@@ -339,6 +391,29 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
     return pick(pool, argc, yes.length ? [] : ['guess.name']);
   }
 
+  /** 확장 메서드: 인자 수가 맞고, 아는 수신자 타입이면 `this` 타입과 같을 때만. 수신자를 모르면 추정 */
+  function extension(call: CallRef, on: ClassRef | 'unknown' | 'external', file: string, scope: string[]): Resolved | undefined {
+    const { argc } = call;
+    const fit = extensions.get(call.name)?.filter((f) => (argc === undefined || (argc + 1 >= f.min && argc + 1 <= f.max)) && modules.reach(file, f.file, 'fn') === 'yes');
+    if (!fit?.length) return undefined;
+    const written = typeNameOf(call.on, file, scope);
+    const last = (n: string) => n.split('::').at(-1)!;
+    const same = fit.filter((f) => {
+      const want = f.extension!;
+      if (!want) return true;
+      if (on !== 'unknown' && on !== 'external') {
+        const target = findClass(want, f.file, f.scope);
+        return !!target && target !== 'ambiguous' && [...lineage(on)].some((at) => at.key === target.key);
+      }
+      if (!written) return false;
+      return want === '[]' ? written.name.endsWith('[]') : last(want) === last(written.name);
+    });
+    if (same.length) return pick(same, undefined, []);
+    // Math.Truncate(d) 의 Math 는 값이 아니라 타입이다
+    if (written || typeof on !== 'string' || (on === 'external' && call.on?.k === 'name') || spec.commonMembers.has(call.name)) return undefined;
+    return pick(fit, undefined, ['guess.name']);
+  }
+
   function resolve(call: CallRef, file: string, scope: string[]): Resolved {
     const { name, argc } = call;
     if (call.form === 'new') {
@@ -347,6 +422,13 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
     }
     if (call.form === 'plain') {
       const path = call.path ?? [];
+      if (call.handed) {
+        for (const self of enclosing(scope, file)) {
+          const m = findMethod(self, name, undefined);
+          if (m) return m;
+        }
+        return 'external';
+      }
       if (call.global && !path.length) {
         // ::send() 는 같은 class 의 send 가 아니라 전역 함수다
         const all = (functions.get(name) ?? []).filter((f) => !f.scope.length).map((f) => ({ f, r: fnReach(file, f) }));
@@ -371,26 +453,37 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
           if (m) return m;
         }
       }
+      if (!path.length) for (const at of modules.statics?.(file) ?? units.get(file)!.statics) {
+        const cls = findClass(at, file, scope);
+        const m = cls && cls !== 'ambiguous' ? findMethod(cls, name, argc) : undefined;
+        if (m) return m;
+      }
       const fn = findFunction(name, path, argc, file, scope);
       if (fn) return fn;
       const cls = findClass(name, file, scope, path);
       return !cls ? 'external' : cls === 'ambiguous' ? cls : make(cls);
     }
-    // 모듈.함수()
-    const via = call.on?.k === 'name' ? modules.binding?.(file, call.on.name) : undefined;
+    // 모듈.함수() · 모듈.Class(). __init__ 의 재수출도 따라간다
+    const module = modules.binding ? dottedOf(call.on) : undefined;
+    const via = module ? modules.binding!(file, module) : undefined;
     if (via && !via.name) {
-      const defs = (functions.get(name) ?? []).filter((f) => f.file === via.file);
+      const to = modules.binding!(file, `${module}.${name}`);
+      const defs = to?.name ? (functions.get(to.name) ?? []).filter((f) => f.file === to.file) : [];
       if (defs.length) return pick(defs, argc, []);
-      const cls = (classes.get(name) ?? []).find((c) => c.file === via.file);
+      const cls = to?.name ? (classes.get(to.name) ?? []).find((c) => c.file === to.file && !c.scope.length) : undefined;
       return cls ? make(refOf(cls)) : 'external';
+    }
+    if (call.on?.k === 'super') {
+      for (const self of enclosing(scope, file)) return findMethod(self, name, argc, true) ?? 'external';
+      return 'external';
     }
     const on = typeOf(call.on, file, scope);
     if (on !== 'unknown') {
       const own = on === 'external' ? undefined : findMethod(on, name, argc);
       if (own) return own;
     }
-    const added = extensions.get(name)?.filter((f) => modules.reach(file, f.file, 'fn') === 'yes');
-    if (added?.length) return pick(added, argc === undefined ? undefined : argc + 1, []);
+    const added = extension(call, on, file, scope);
+    if (added) return added;
     if (on !== 'unknown') return 'external';
     // 타입을 모르는 값: 그 이름의 메서드를 가진 class 가 하나뿐일 때만 (표준 라이브러리에 흔한 이름은 빼고)
     if (spec.commonMembers.has(name)) return 'external';
