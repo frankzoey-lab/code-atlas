@@ -9,8 +9,9 @@ export const PREFIX_MARK = '*';
 /**
  * URL 식을 정적으로 평가한다. 문자열 · 템플릿 · `+` 연결 · const 변수 · enum 멤버 · 객체 리터럴 속성을 따라가고
  * (다른 파일 import 포함), `process.env.X` 나 `isBase` 에 맞는 식은 base 로, 풀리지 않는 조각은 param 으로 둔다.
+ * 값을 하나로 정하지 못해 고른 곳(`a || b` 의 왼쪽, getter 의 마지막 return)은 `guesses` 에 남긴다.
  */
-export function evalUrl(node: Node, isBase: (text: string) => boolean, depth = 0): UrlPart[] {
+export function evalUrl(node: Node, isBase: (text: string) => boolean, guesses?: Set<string>, depth = 0): UrlPart[] {
   if (depth > MAX_DEPTH) return [{ kind: 'param' }];
   if (Node.isStringLiteral(node) || Node.isNoSubstitutionTemplateLiteral(node)) {
     return [{ kind: 'lit', text: node.getLiteralValue() }];
@@ -18,19 +19,22 @@ export function evalUrl(node: Node, isBase: (text: string) => boolean, depth = 0
   if (Node.isTemplateExpression(node)) {
     const parts: UrlPart[] = [{ kind: 'lit', text: node.getHead().getLiteralText() }];
     for (const span of node.getTemplateSpans()) {
-      parts.push(...evalUrl(span.getExpression(), isBase, depth + 1));
+      parts.push(...evalUrl(span.getExpression(), isBase, guesses, depth + 1));
       parts.push({ kind: 'lit', text: span.getLiteral().getLiteralText() });
     }
     return parts;
   }
   if (Node.isBinaryExpression(node) && node.getOperatorToken().getText() === '+') {
-    return [...evalUrl(node.getLeft(), isBase, depth + 1), ...evalUrl(node.getRight(), isBase, depth + 1)];
+    return [...evalUrl(node.getLeft(), isBase, guesses, depth + 1), ...evalUrl(node.getRight(), isBase, guesses, depth + 1)];
   }
   if (Node.isParenthesizedExpression(node) || Node.isAsExpression(node) || Node.isNonNullExpression(node)) {
-    return evalUrl(node.getExpression(), isBase, depth + 1);
+    return evalUrl(node.getExpression(), isBase, guesses, depth + 1);
   }
   if (Node.isBinaryExpression(node) && ['||', '??'].includes(node.getOperatorToken().getText())) {
-    return evalUrl(node.getLeft(), isBase, depth + 1);
+    const left = evalUrl(node.getLeft(), isBase, guesses, depth + 1);
+    // 왼쪽에 리터럴이 있을 때만 경로를 고른 것이다. `process.env.API || '…'`(base) · `${id ?? ''}`(param) 은 아니다
+    if (left.some((p) => p.kind === 'lit')) guesses?.add('guess.fallback');
+    return left;
   }
 
   const text = node.getText();
@@ -61,17 +65,24 @@ export function evalUrl(node: Node, isBase: (text: string) => boolean, depth = 0
         Node.isVariableDeclaration(decl) || Node.isPropertyAssignment(decl) || Node.isPropertyDeclaration(decl) || Node.isEnumMember(decl)
           ? decl.getInitializer()
           : undefined;
-      if (init) return evalUrl(init, isBase, depth + 1);
+      if (init) return evalUrl(init, isBase, guesses, depth + 1);
       if (Node.isShorthandPropertyAssignment(decl)) {
         const value = decl.getValueSymbol()?.getDeclarations()[0];
         const valueInit = value && Node.isVariableDeclaration(value) ? value.getInitializer() : undefined;
-        if (valueInit) return evalUrl(valueInit, isBase, depth + 1);
+        if (valueInit) return evalUrl(valueInit, isBase, guesses, depth + 1);
       }
       // `get baseUrl() { return … }` — getter 본문 바로 아래의 마지막 return
       if (Node.isGetAccessorDeclaration(decl)) {
-        const ret = decl.getBody()?.getChildrenOfKind(SyntaxKind.SyntaxList)[0]?.getChildrenOfKind(SyntaxKind.ReturnStatement).at(-1);
+        const body = decl.getBody();
+        const ret = body?.getChildrenOfKind(SyntaxKind.SyntaxList)[0]?.getChildrenOfKind(SyntaxKind.ReturnStatement).at(-1);
         const expr = ret?.getExpression();
-        if (expr) return evalUrl(expr, isBase, depth + 1);
+        if (expr) {
+          // if 안에 다른 return 이 더 있으면 마지막 것을 고른 셈이다
+          // 안쪽 함수의 return 은 세지 않는다
+          const own = body?.getDescendantsOfKind(SyntaxKind.ReturnStatement).filter((r) => r.getFirstAncestor((a) => Node.isFunctionLikeDeclaration(a)) === decl);
+          if ((own?.length ?? 0) > 1) guesses?.add('guess.getter');
+          return evalUrl(expr, isBase, guesses, depth + 1);
+        }
       }
     }
   }

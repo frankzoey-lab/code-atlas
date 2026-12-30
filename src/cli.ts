@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { findTypeDuplicates } from './analyze/typeDups.js';
 import { classifyGraph, ClassifyStats } from './classify/jev.js';
 import { loadConfig, ResolvedConfig } from './config.js';
 import { finishAnalysis, FunctionPrint } from './analyze/index.js';
@@ -146,6 +147,7 @@ async function buildRepo(repo: string, out: string): Promise<AtlasGraph> {
   const graph = found.graph;
   if (found.analysis) {
     graph.analysis = finishAnalysis([found.analysis], graph.edges, new Map(graph.nodes.map((n) => [n.id, n])), config.analysis);
+    if (graph.types) graph.types.duplicates = findTypeDuplicates(graph.types.decls, config.analysis.minSimilarity);
   }
   const { files, symbols, edges } = graph.meta;
   if (graph.meta.scope && files === 0) console.error(t('cli.scopeEmpty', { scope: graph.meta.scope }));
@@ -188,6 +190,10 @@ async function buildWorkspace(file: string, out: string): Promise<AtlasGraph> {
     }),
   );
   for (const n of unmatched) console.error(t('cli.unmatched', { name: n.name, note: (n.notes ?? []).map((m) => tm(m)).join(' · ') }));
+  const contracts = graph.types?.contracts ?? [];
+  if (contracts.length) {
+    console.error(t('cli.contracts', { checked: contracts.length, mismatched: contracts.filter((c) => c.missing.length || c.extra.length || c.array).length }));
+  }
   await reportAnalysis(graph, prints, repos.length ? repos.map((r) => r.config) : [loadConfig()], out);
   return graph;
 }

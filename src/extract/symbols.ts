@@ -1,6 +1,7 @@
 import { CallExpression, Node, SourceFile, SyntaxKind, ts } from 'ts-morph';
 import { AtlasNode, NodeKind } from '../graph.js';
 import { t } from '../i18n.js';
+import { addClassType, addFunctionRefs, collectTypes, newTypeIndex, TypeIndex } from './types.js';
 
 export interface SymbolIndex {
   nodes: Map<string, AtlasNode>;
@@ -17,13 +18,15 @@ export interface SymbolIndex {
   files: Map<string, string>;
   /** 함수 · 메서드 심볼 id → 본문을 가진 노드 (분석: 중복 함수 지문) */
   bodies: Map<string, Node>;
+  /** 타입 선언과 사용처 (Types 탭) */
+  types: TypeIndex;
 }
 
 export const fileId = (rel: string) => `f:${rel}`;
 export const dirId = (rel: string) => `d:${rel}`;
 
 export function newSymbolIndex(): SymbolIndex {
-  return { nodes: new Map(), ownerOf: new Map(), aliasOf: new Map(), pending: [], files: new Map(), bodies: new Map() };
+  return { nodes: new Map(), ownerOf: new Map(), aliasOf: new Map(), pending: [], files: new Map(), bodies: new Map(), types: newTypeIndex() };
 }
 
 /** 파일 최상위 함수 · 화살표 함수 · 컴포넌트 · 훅 · 클래스 · 메서드 · default export 를 모은다 */
@@ -62,8 +65,10 @@ export function collectSymbols(
   /** 본문이 있는 함수 · 메서드: 분석용 본문과 signature 를 함께 남긴다 */
   const addFn = (id: string, body: Node) => {
     index.bodies.set(id, body);
+    const node = index.nodes.get(id)!;
     const signature = signatureOf(body);
-    if (signature) index.nodes.get(id)!.signature = signature;
+    if (signature) node.signature = signature;
+    addFunctionRefs(body, id, node.kind === 'component', index.types);
   };
 
   for (const fn of file.getFunctions()) {
@@ -88,13 +93,18 @@ export function collectSymbols(
         continue;
       }
       const name = decl.getName();
-      addFn(add(decl, name, classify(name, body, isJsxFile), statement.isExported(), undefined, statement), body);
+      const id = add(decl, name, classify(name, body, isJsxFile), statement.isExported(), undefined, statement);
+      addFn(id, body);
+      // const Card: FC<CardProps> = … — 변수에 적은 함수 타입
+      const typeNode = decl.getTypeNode();
+      if (typeNode) index.types.refs.push({ by: id, role: index.nodes.get(id)!.kind === 'component' ? 'props' : 'param', node: typeNode });
     }
   }
 
   for (const cls of file.getClasses()) {
     const name = cls.getName() ?? 'default';
     const classId = add(cls, name, 'class', cls.isExported());
+    addClassType(cls, rel, feature, classId, index.types, docOf);
     for (const method of cls.getMethods()) {
       addFn(add(method, method.getName(), 'method', cls.isExported(), classId), method);
     }
@@ -118,6 +128,8 @@ export function collectSymbols(
     const target = innerIdentifier(expr);
     if (target) index.pending.push(() => aliasTo(assignment, target, index));
   }
+
+  collectTypes(file, rel, feature, index.types, docOf);
 }
 
 /** 이름 없는 default export 의 표시 이름: 파일 이름 (index 면 폴더 이름) */
