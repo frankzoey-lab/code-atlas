@@ -4,6 +4,7 @@
 
 Draw the files, functions and call relations of TypeScript / JavaScript, C / C++, Python and C# repos as one interactive HTML map — including the HTTP and Socket.io interfaces between a TypeScript frontend and backend.
 
+- **Overview** (first screen): folders, files and classes as boxes in layers, callers on top. Thicker lines mean more links. Click to see what a box touches, look inside for the next level, or switch to **Run flow** to read the calls from `main`, pages and handlers in source order.
 - **Focus view**: pick a file or function and see who calls it (left) and what it calls (right), one or two hops out, across repos (`useSendMessage → POST /messages → MessagesController.create`).
 - **Full map**: every folder, file and function in boxes, colored by feature.
 - **Interfaces**: frontend `axios` / `fetch` calls matched to NestJS routes, Socket.io emits matched to listeners, and a list of the ones that match nothing. Links the static analysis had to guess (one branch of a ternary URL, the left side of `||`, a route matched by a prefix, …) are drawn dashed and labeled with the reason.

@@ -225,7 +225,7 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
         name, label: name, scope: ctx.scope, file: rc.rel, line: node.startPosition.row + 1, doc: rc.docAbove(node.startPosition.row),
         ...(ctx.cls ? { owner: ctx.cls } : {}), ...(extension !== undefined ? { extension } : {}),
         min: list.filter((p) => !/=/.test(p.text)).length, max: variadic ? Infinity : list.length, returns: plainType(returns),
-        signature: clipSignature(`${params?.text ?? '()'}${returns ? `: ${returns.text}` : ''}`), print: rc.print(node),
+        signature: clipSignature(`${params?.text ?? '()'}${returns ? `: ${returns.text}` : ''}`), print: rc.print(node), lines: node.endPosition.row - node.startPosition.row + 1,
       };
       unit.fns.push(fn);
       inner = { ...ctx, fn, locals: new Locals() };

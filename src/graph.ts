@@ -43,6 +43,8 @@ export interface AtlasNode {
   doc?: string;
   /** 함수 · 메서드: `(a: string): number` 처럼 매개변수와 직접 적은 반환 타입 */
   signature?: string;
+  /** 함수 · 메서드의 줄 수 (뷰어가 한 줄짜리 getter 를 가려낸다) */
+  lines?: number;
 }
 
 export interface AtlasEdge {

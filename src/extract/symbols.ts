@@ -68,6 +68,7 @@ export function collectSymbols(
     const node = index.nodes.get(id)!;
     const signature = signatureOf(body);
     if (signature) node.signature = signature;
+    node.lines = body.getEndLineNumber() - body.getStartLineNumber() + 1;
     addFunctionRefs(body, id, node.kind === 'component', index.types);
   };
 

@@ -317,7 +317,7 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
       ...(ctx.cls && !q.path.length ? { owner: ctx.cls } : {}),
       ...(ctx.local || (isStatic && !ctx.cls) ? { local: true } : {}),
       ...(macro ? {} : { signature: clipSignature(`${params}${type ? `: ${type.text}` : ''}`) }),
-      print: rc.print(node),
+      print: rc.print(node), lines: node.endPosition.row - node.startPosition.row + 1,
     };
     unit.fns.push(fn);
     const inner: Ctx = { ...ctx, fn, locals: new Locals() };

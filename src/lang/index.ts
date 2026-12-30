@@ -206,7 +206,7 @@ function extractOne(spec: LanguageSpec, files: string[], projects: string[], rep
       const owner = f.owner?.id ?? implied.get(f.scope.join('\n'));
       const base = owner ? `${owner}.${f.name}` : `s:${rel}#${[...f.scope, f.name].join(spec.separator)}`;
       f.id = add(rel, base, f.line, {
-        kind: owner ? 'method' : 'function', name: owner ? f.name : f.label, parent: owner ?? fileId(rel), exported: !f.local, doc: f.doc, signature: f.signature,
+        kind: owner ? 'method' : 'function', name: owner ? f.name : f.label, parent: owner ?? fileId(rel), exported: !f.local, doc: f.doc, signature: f.signature, lines: f.lines,
       });
       if (f.print) result.prints.push({ ...f.print, id: f.id });
     }

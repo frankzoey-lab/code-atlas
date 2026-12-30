@@ -160,7 +160,7 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
       const fn: FnDecl = {
         name, label: name, scope: ctx.scope, file: rc.rel, line: node.startPosition.row + 1, doc: docstring(body),
         ...(ctx.cls ? { owner: ctx.cls } : {}), min: 0, max: Infinity, returns: typeName(ret),
-        signature: clipSignature(`${params?.text ?? '()'}${ret ? `: ${ret.text}` : ''}`), print: rc.print(node),
+        signature: clipSignature(`${params?.text ?? '()'}${ret ? `: ${ret.text}` : ''}`), print: rc.print(node), lines: node.endPosition.row - node.startPosition.row + 1,
       };
       unit.fns.push(fn);
       if (ctx.cls && decorators.some((d) => /(^|\.)(cached_)?property$/.test(d))) ctx.cls.fields.set(name, typed(ret));

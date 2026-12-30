@@ -321,7 +321,7 @@ describe('C/C++', () => {
   it('class · 메서드 · 밖에 정의한 메서드 · 함수를 노드로, 기능 · 폴더 · 주석 · signature 와 함께', () => {
     expect(node(CART)).toMatchObject({ kind: 'class', name: 'Cart', parent: 'f:include/shop/cart.h', doc: 'A shopping cart.' });
     expect(node(`${CART}.Count`)).toMatchObject({ kind: 'method', name: 'Count', parent: CART });
-    expect(node(cc('Cart::Total'))).toMatchObject({ kind: 'function', name: 'Cart::Total', feature: 'Src', doc: 'Sum of every price.', signature: '(): int' });
+    expect(node(cc('Cart::Total'))).toMatchObject({ kind: 'function', name: 'Cart::Total', feature: 'Src', doc: 'Sum of every price.', signature: '(): int', lines: 6 });
     expect(node('f:src/cart.cc')?.parent).toBe('d:src');
     // 헤더에 선언만 있는 메서드는 노드가 아니다
     expect(node(`${CART}.Total`)).toBeUndefined();

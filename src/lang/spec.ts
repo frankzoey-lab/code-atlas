@@ -67,6 +67,7 @@ export interface ClassDecl extends Decl {
 }
 
 export interface FnDecl extends Decl {
+  lines: number;
   /** 화면에 보일 이름 (class 밖에 정의한 메서드는 `Foo::run`) */
   label: string;
   /** class 본문 안에 정의했으면 그 class */
