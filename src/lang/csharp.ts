@@ -177,7 +177,7 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
     const cls: ClassDecl = {
       name, scope: ctx.scope, file: rc.rel, line: node.startPosition.row + 1, doc: rc.docAbove(node.startPosition.row),
       bases: bases ? kids(bases).map((b) => typeName(b.type === 'primary_constructor_base_type' ? kids(b)[0] : b)).filter((b): b is string => !!b) : [],
-      fields: new Map(), protos: new Map(),
+      fields: new Map(), protos: new Map(), ...(kids(node).some((c) => c.type === 'modifier' && c.text === 'partial') ? {} : { solo: true }),
     };
     unit.classes.push(cls);
     const inner: Ctx = { scope: [...ctx.scope, name], cls };
@@ -220,7 +220,7 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
       const first = list[0];
       const self = first && /^this\b/.test(first.text) ? typeName(field(first, 'type')) ?? '' : undefined;
       // this T · this IEnumerable<T>
-      const extension = self !== undefined && generics.includes(self.replace(/(\[\])+$/, '')) ? (self.endsWith('[]') ? '[]' : '') : self;
+      const extension = self === 'System.object' ? '' : self !== undefined && generics.includes(self.replace(/(\[\])+$/, '')) ? (self.endsWith('[]') ? '[]' : '') : self;
       const fn: FnDecl = {
         name, label: name, scope: ctx.scope, file: rc.rel, line: node.startPosition.row + 1, doc: rc.docAbove(node.startPosition.row),
         ...(ctx.cls ? { owner: ctx.cls } : {}), ...(extension !== undefined ? { extension } : {}),
@@ -312,6 +312,8 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
         for (let next = cur; next; next = inner(next)!) {
           cur = next;
           if (next.type !== 'invocation_expression') continue;
+          // nameof(M) 은 이름을 글자로 바꿀 뿐 부르지 않는다
+          if (field(next, 'function')?.text === 'nameof') return;
           emit(callRef(next, ctx), ctx);
           const args = field(next, 'arguments');
           if (args) walk(args, ctx);
@@ -358,13 +360,20 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
   return unit;
 }
 
-function modules(units: Map<string, FileUnit>): Modules {
-  // global using 은 어느 파일에 적어도 프로젝트 전체에 적용된다
-  const shared = (list: (u: FileUnit) => string[]) => [...units.values()].flatMap((u) => list(u).filter((x) => x.startsWith(GLOBAL)).map((x) => x.slice(GLOBAL.length)));
+function modules(units: Map<string, FileUnit>, projects: string[]): Modules {
+  /** 파일이 든 가장 안쪽 프로젝트 폴더 */
+  const roots = [...new Set(projects)].sort((a, b) => b.length - a.length);
+  const projectOf = new Map([...units.keys()].map((rel) => [rel, roots.find((d) => !d || rel.startsWith(`${d}/`))]));
+  // global using 은 어느 파일에 적어도 그 프로젝트 전체에 적용된다
+  const shared = (list: (u: FileUnit) => string[]) => {
+    const out = new Map<string | undefined, string[]>();
+    for (const [rel, u] of units) for (const x of list(u)) if (x.startsWith(GLOBAL)) out.set(projectOf.get(rel), [...(out.get(projectOf.get(rel)) ?? []), x.slice(GLOBAL.length)]);
+    return (rel: string) => out.get(projectOf.get(rel)) ?? [];
+  };
   const everywhere = shared((u) => u.usings);
   const everywhereStatic = shared((u) => u.statics);
   const open = new Map([...units].map(([rel, u]): [string, Set<string>] => {
-    const all = new Set([...u.usings, ...everywhere]);
+    const all = new Set([...u.usings, ...everywhere(rel)]);
     for (const ns of u.namespaces) ns.split('.').forEach((_, i, parts) => all.add(parts.slice(0, i + 1).join('.')));
     return [rel, all];
   }));
@@ -375,7 +384,8 @@ function modules(units: Map<string, FileUnit>): Modules {
     },
     // using 은 파일이 아니라 namespace 를 연다. 파일 간선은 호출로만 만든다
     imports: () => [],
-    statics: (rel) => [...units.get(rel)!.statics.filter((x) => !x.startsWith(GLOBAL)), ...everywhereStatic],
+    statics: (rel) => [...units.get(rel)!.statics.filter((x) => !x.startsWith(GLOBAL)), ...everywhereStatic(rel)],
+    sameProject: (a, b) => projectOf.get(a) === projectOf.get(b),
   };
 }
 
@@ -386,6 +396,7 @@ export const csharp: LanguageSpec = {
   extensions: ['cs'],
   exclude: ['**/bin/**', '**/obj/**', 'Library/**', 'Temp/**', '**/PackageCache/**', '**/*.g.cs', '**/*.g.i.cs', '**/*.Designer.cs', '**/*.generated.cs', '**/Migrations/*ModelSnapshot.cs'],
   separator: '.',
+  project: /\.csproj$/,
   typeLike: /^[A-Z]/,
   print: {
     skip: new Set(['comment', 'predefined_type', 'type_argument_list', 'type_parameter_list', 'modifier', 'attribute_list', 'nullable_type', 'array_type', 'implicit_type']),

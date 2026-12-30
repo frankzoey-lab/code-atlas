@@ -56,6 +56,10 @@ interface Decl {
 }
 
 export interface ClassDecl extends Decl {
+  /** 화면에 보일 이름 (함수 안의 class 는 name 에 줄 번호가 붙는다) */
+  label?: string;
+  /** 다른 파일의 같은 이름과 합치지 않는다 (C# 에서 partial 이 아닌 class) */
+  solo?: boolean;
   bases: string[];
   fields: Map<string, Expr | undefined>;
   /** 선언만 있는 메서드(순수 가상 · 헤더 선언) → 반환 타입 */
@@ -178,6 +182,8 @@ export interface Modules {
   binding?(rel: string, name: string): { file: string; name?: string } | undefined;
   /** 이 파일에 열린 `using static` (전역 using 포함) */
   statics?(rel: string): string[];
+  /** 전역 별칭이 통하는 범위인지 (C# 은 프로젝트마다 따로다) */
+  sameProject?(a: string, b: string): boolean;
   /** 타입을 모르는 값의 메서드를 이름만으로 추정해도 될 만큼 import 로 이어진 파일인지 */
   related?(from: string, to: string): boolean;
 }
@@ -225,7 +231,10 @@ export interface LanguageSpec {
   /** 파싱 전에 손볼 것 (길이는 그대로여야 한다) */
   prepare?(source: string): string;
   read(root: SyntaxNode, ctx: ReadContext): FileUnit;
-  modules(units: Map<string, FileUnit>): Modules;
+  /** 프로젝트 폴더를 나타내는 파일 (C# 의 .csproj) */
+  project?: RegExp;
+  /** projects: 그 파일이 있는 폴더들 */
+  modules(units: Map<string, FileUnit>, projects: string[]): Modules;
 }
 
 export function emptyUnit(rel: string, broken: boolean): FileUnit {

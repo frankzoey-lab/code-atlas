@@ -46,11 +46,12 @@ const SKIP_DIRS = new Set(['node_modules', '.git', '__pycache__', '.venv', 'venv
 const MAX_BYTES = 32_000_000;
 
 /** 언어별 파일 (저장소 기준 경로). 설정의 languages · exclude 를 따른다 */
-export function findLanguageFiles(repo: string, config: ResolvedConfig, unreadable: string[] = []): { spec: LanguageSpec; files: string[] }[] {
+export function findLanguageFiles(repo: string, config: ResolvedConfig, unreadable: string[] = []): { spec: LanguageSpec; files: string[]; projects: string[] }[] {
   const specs = LANGUAGES.filter((s) => config.usesLanguage(s.id));
   const byExt = new Map(specs.flatMap((s) => s.extensions.map((e): [string, LanguageSpec] => [e, s])));
   const excluded = new Map(specs.map((s) => [s, picomatch(s.exclude, { dot: true })]));
   const found = new Map<LanguageSpec, string[]>(specs.map((s) => [s, []]));
+  const projects = new Map<LanguageSpec, string[]>(specs.map((s) => [s, []]));
   if (!specs.length) return [];
   const root = resolve(repo);
   const visit = (dir: string) => {
@@ -68,12 +69,13 @@ export function findLanguageFiles(repo: string, config: ResolvedConfig, unreadab
         if (!SKIP_DIRS.has(e.name) && !e.name.startsWith('.') && !config.isExcluded(`${rel}/_`)) visit(rel);
         continue;
       }
+      for (const s of specs) if (s.project?.test(e.name)) projects.get(s)!.push(dir);
       const spec = e.isFile() ? byExt.get(extname(e.name).slice(1).toLowerCase()) : undefined;
       if (spec && !config.isExcluded(rel) && !excluded.get(spec)!(rel)) found.get(spec)!.push(rel);
     }
   };
   visit('');
-  return [...found].filter(([, files]) => files.length).map(([spec, files]) => ({ spec, files: files.sort() }));
+  return [...found].filter(([, files]) => files.length).map(([spec, files]) => ({ spec, files: files.sort(), projects: projects.get(spec)! }));
 }
 
 /** 추출(동기) 전에 이 repo 가 쓰는 언어의 파서를 읽어 둔다 */
@@ -136,7 +138,7 @@ function docAbove(lines: string[], row: number): string | undefined {
 /** 한 repo 에서 TypeScript 말고 다른 언어 파일을 모두 읽어 노드 · 간선으로 만든다 */
 export function extractLanguages(repo: string, config: ResolvedConfig, analysis = true): LanguageResult {
   const result: LanguageResult = { nodes: [], edges: [], prints: [], imports: [], stats: [], unreadable: [] };
-  for (const { spec, files } of findLanguageFiles(repo, config, result.unreadable)) extractOne(spec, files, repo, config, analysis, result);
+  for (const { spec, files, projects } of findLanguageFiles(repo, config, result.unreadable)) extractOne(spec, files, projects, repo, config, analysis, result);
   return result;
 }
 
@@ -162,7 +164,7 @@ function looksLikeMethod(f: FnDecl): boolean {
   return f.name === cls || f.name === `~${cls}` || new RegExp(`\\b${cls.replace(/\W/g, '\\$&')}\\s*\\*\\s*this\\b`).test(f.signature ?? '');
 }
 
-function extractOne(spec: LanguageSpec, files: string[], repo: string, config: ResolvedConfig, analysis: boolean, result: LanguageResult) {
+function extractOne(spec: LanguageSpec, files: string[], projects: string[], repo: string, config: ResolvedConfig, analysis: boolean, result: LanguageResult) {
   const { minTokens } = config.analysis;
   const seed = fnv(spec.id);
   const units = new Map<string, FileUnit>();
@@ -191,7 +193,7 @@ function extractOne(spec: LanguageSpec, files: string[], repo: string, config: R
   for (const [rel, u] of units) {
     result.nodes.push({ id: fileId(rel), kind: 'file', name: basename(rel), path: rel, feature: config.featureOf(rel) });
     for (const c of u.classes) {
-      c.id = add(rel, `s:${rel}#${[...c.scope, c.name].join(spec.separator)}`, c.line, { kind: 'class', name: c.name, parent: fileId(rel), exported: true, doc: c.doc });
+      c.id = add(rel, `s:${rel}#${[...c.scope, c.label ?? c.name].join(spec.separator)}`, c.line, { kind: 'class', name: c.label ?? c.name, parent: fileId(rel), exported: true, doc: c.doc });
     }
     // class 선언이 repo 에 없는 정의(디컴파일 결과 등)는 메서드 이름에서 class 를 만들어 묶는다
     const implied = new Map<string, string>();
@@ -210,7 +212,7 @@ function extractOne(spec: LanguageSpec, files: string[], repo: string, config: R
     }
   }
 
-  const modules = spec.modules(units);
+  const modules = spec.modules(units, projects);
   const { resolve: link } = createLinker(spec, units, modules);
   const stats: LanguageStats = { id: spec.id, label: spec.label, files: units.size, linked: 0, guessed: 0, ambiguous: 0, broken: 0, skipped };
   const edges = new Map<string, AtlasEdge>();

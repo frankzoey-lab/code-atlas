@@ -84,9 +84,10 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
       const [, base, suffix] = /^(.*?)((?:\*|\[\])*)$/.exec(cur.name)!;
       const path = base.split('::');
       const name = path.pop()!;
-      const seen = (aliases.get(name) ?? []).filter((a) => within(a.scope, path) && (!a.fileOnly || a.file === cur.file) && modules.reach(cur.file, a.file, 'class') === 'yes');
-      // 같은 파일에 그 이름의 class 가 있으면 별칭이 아니다
-      if (!seen.length || classes.get(name)?.some((c) => c.file === cur.file)) return cur;
+      const seen = (aliases.get(name) ?? []).filter((a) => within(a.scope, path) && (a.fileOnly ? a.file === cur.file : modules.sameProject?.(cur.file, a.file) ?? true) && modules.reach(cur.file, a.file, 'class') === 'yes');
+      // 같은 파일이나 지금 있는 namespace 에 그 이름의 class 가 있으면 별칭이 아니다
+      const scope = cur.scope;
+      if (!seen.length || classes.get(name)?.some((c) => c.file === cur.file || (c.scope.length && c.scope.every((x, i) => x === scope[i])))) return cur;
       const [to, other] = nearest(seen, (a) => near(a.scope, cur.scope));
       if (other && other.to !== to.to) return cur;
       cur = { name: to.to.endsWith('*') ? to.to : to.to + suffix, file: to.file, scope: to.scope };
@@ -158,18 +159,20 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
     if (!pool.length) return undefined;
     if (pool.some((c) => c.file === file)) {
       const here = pool.filter((c) => c.file === file);
-      pool = pool.filter((c) => here.some((h) => keyOf(h.scope, h.name) === keyOf(c.scope, c.name)));
+      pool = pool.filter((c) => here.some((h) => h === c || (!h.solo && keyOf(h.scope, h.name) === keyOf(c.scope, c.name))));
     }
     pool = nearest(pool, (c) => near(c.scope, scope));
     const key = keyOf(pool[0].scope, pool[0].name);
-    if (pool.some((c) => keyOf(c.scope, c.name) !== key)) return 'ambiguous';
+    if (pool.some((c) => keyOf(c.scope, c.name) !== key || (c.solo && c.file !== pool[0].file))) return 'ambiguous';
     // 헤더를 include 하지 않고 `class Foo;` 로만 알린 class 는 이름이 하나뿐이면 그것이다
     return { key, parts: pool, guesses: yes.length || units.get(file)?.forwards.has(name) ? [] : ['guess.name'] };
   }
 
+  /** 나눠 적은 같은 class 인지 */
+  const together = (a: string, x: ClassDecl) => x.file === a || (!x.solo && modules.reach(a, x.file, 'class') === 'yes');
   /** 이름이 같은 다른 파일의 class 는 나눠 적은 같은 class(partial)로 보일 때만 묶는다 */
   const refOf = (c: ClassDecl): ClassRef => ({
-    key: keyOf(c.scope, c.name), parts: classAt.get(keyOf(c.scope, c.name))!.filter((x) => x.file === c.file || modules.reach(c.file, x.file, 'class') === 'yes'), guesses: [],
+    key: keyOf(c.scope, c.name), parts: classAt.get(keyOf(c.scope, c.name))!.filter((x) => together(c.file, x)), guesses: [],
   });
 
   function* lineage(ref: ClassRef, seen = new Set<string>()): Generator<ClassRef> {
@@ -191,7 +194,7 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
       const defs = methods.get(`${at.key}\n${name}`);
       if (defs) {
         // 이름이 같은 다른 파일의 class 메서드가 섞이지 않게, 이 class 선언이 보이는 정의만
-        const seen = (want: string) => defs.filter((d) => at.parts.some((p) => (p.file === d.file ? 'yes' : modules.reach(d.file, p.file, 'class')) === want));
+        const seen = (want: string) => defs.filter((d) => at.parts.some((p) => (p.file === d.file ? 'yes' : p.solo ? 'no' : modules.reach(d.file, p.file, 'class')) === want));
         const own = seen('yes');
         const near = own.length ? own : seen('maybe');
         const picked = near.length ? pick(near, argc, own.length ? at.guesses : [...at.guesses, 'guess.name']) : undefined;
@@ -212,7 +215,7 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
     for (let i = scope.length; i > 0; i--) {
       const all = classAt.get(keyOf(scope.slice(0, i)));
       if (!all) continue;
-      const seen = all.filter((c) => c.file === file || modules.reach(file, c.file, 'class') === 'yes');
+      const seen = all.filter((c) => together(file, c));
       yield { key: keyOf(scope.slice(0, i)), parts: seen.length ? seen : all, guesses: [] };
     }
   }
@@ -402,6 +405,8 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
       const want = f.extension!;
       if (!want) return true;
       if (on !== 'unknown' && on !== 'external') {
+        // repo 밖 타입을 받으면 그것을 상속한 class 여야 한다
+        if ([...lineage(on)].some((at) => at.parts.some((p) => p.bases.some((b) => last(b) === last(want))))) return true;
         const target = findClass(want, f.file, f.scope);
         return !!target && target !== 'ambiguous' && [...lineage(on)].some((at) => at.key === target.key);
       }
@@ -409,6 +414,9 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
       return want === '[]' ? written.name.endsWith('[]') : last(want) === last(written.name);
     });
     if (same.length) return pick(same, undefined, []);
+    // 둘 다 repo 밖 타입이면 상속 관계를 모른다 (ServiceCollection 은 IServiceCollection 이다). 컬렉션 · 기본 타입은 안다
+    const related = written && !/\[\]$|^System\./.test(written.name) && fit.filter((f) => !/\[\]$|^System\./.test(f.extension!) && !classes.has(last(f.extension!)));
+    if (on === 'external' && related && related.length && !spec.commonMembers.has(call.name)) return pick(related, undefined, ['guess.name']);
     // Math.Truncate(d) 의 Math 는 값이 아니라 타입이다
     if (written || typeof on !== 'string' || (on === 'external' && call.on?.k === 'name') || spec.commonMembers.has(call.name)) return undefined;
     return pick(fit, undefined, ['guess.name']);

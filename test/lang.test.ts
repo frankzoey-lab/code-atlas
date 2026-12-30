@@ -150,6 +150,44 @@ class C(A, B):
   });
 });
 
+describe('Python 이름 범위', () => {
+  const run = async (files: Record<string, string>, from: string) => callsOf((await inline(files)).graph, from).map((c) => c.replace('s:', ''));
+
+  it('함수 안의 import · class 는 그 함수 것이다', async () => {
+    const files = {
+      'a.py': 'def run(): pass', 'b.py': 'def run(): pass',
+      'm.py': `def run(): pass
+def x():
+    from a import run
+    run()
+def y():
+    from b import run
+    run()
+def z(): run()
+def t1():
+    class Fake:
+        def go(self): pass
+    Fake().go()
+def t2():
+    class Fake:
+        def go(self): pass
+    f = Fake()
+    f.go()`,
+    };
+    expect(await run(files, 's:m.py#x')).toEqual(['a.py#run']);
+    expect(await run(files, 's:m.py#y')).toEqual(['b.py#run']);
+    expect(await run(files, 's:m.py#z')).toEqual(['m.py#run']);
+    expect(await run(files, 's:m.py#t1')).toEqual(['m.py#Fake', 'm.py#Fake.go']);
+    expect(await run(files, 's:m.py#t2')).toEqual(['m.py#Fake~14', 'm.py#Fake~14.go']);
+  });
+
+  it('폴더에서 바로 실행하는 repo 의 옆 파일은 잇고, 외부 패키지를 감싼 파일은 잇지 않는다', async () => {
+    expect(await run({ 'app/__init__.py': '', 'app/utils.py': 'def go(): pass', 'app/main.py': 'from utils import go\ndef f(): go()' }, 's:app/main.py#f')).toEqual(['app/utils.py#go']);
+    const wrapped = { 'app/redis/client.py': 'from redis import Redis as Base\nclass Redis(Base): pass', 'app/cache.py': 'from redis.client import Redis\ndef f(): Redis()' };
+    expect(await run(wrapped, 's:app/cache.py#f')).toEqual([]);
+  });
+});
+
 describe('C# 연결 규칙', () => {
   const run = async (files: Record<string, string>, from: string) => callsOf((await inline(files)).graph, from).map((c) => c.replace('s:', ''));
 
@@ -177,6 +215,29 @@ class C {
     };
     expect(await run(files, 's:a.cs#App.C.M')).toEqual(['lib.cs#Lib.E.Ext', 'lib.cs#Lib.Foo.Bar']);
     expect(await run(files, 's:a.cs#App.C.N')).toEqual(['lib.cs#Lib.Foo', 'lib.cs#Lib.Foo.Bar', 'lib.cs#Lib.H.Help']);
+  });
+
+  it('nameof 는 호출이 아니고, partial 이 아닌 같은 이름의 class 는 합치지 않는다', async () => {
+    const files = { 'A/P.cs': 'class Program { static void Main() { Setup(); Log(nameof(Other)); } void Other() {} }', 'B/P.cs': 'class Program { static void Setup() {} }' };
+    expect(await run(files, 's:A/P.cs#Program.Main')).toEqual([]);
+  });
+
+  it('global using 은 자기 프로젝트에서만 통한다', async () => {
+    const files = {
+      'A/A.csproj': '', 'B/B.csproj': '', 'A/G.cs': 'global using Logger = A.Logging.Log;\nglobal using static A.Guard;',
+      'A/L.cs': 'namespace A { static class Guard { public static void Check(int x) {} } class S { void M() { Check(1); } } } namespace A.Logging { class Log { public static void Info() {} } }',
+      'B/L.cs': 'namespace B { class Logger { public static void Info() {} } }', 'B/U.cs': 'namespace B { class S { void M() { Logger.Info(); Check(1); } } }',
+    };
+    expect(await run(files, 's:B/U.cs#B.S.M')).toEqual(['B/L.cs#B.Logger.Info']);
+    expect(await run(files, 's:A/L.cs#A.S.M')).toEqual(['A/L.cs#A.Guard.Check']);
+  });
+
+  it('object 를 받는 확장 메서드는 어디나, 밖의 interface 를 받는 것은 추정으로', async () => {
+    const files = { 'a.cs': `static class E { public static string ToJson(this object o) => ""; public static void AddApp(this IServiceCollection s) {} }
+class C { void M(C c, ServiceCollection s, IServiceCollection i) { c.ToJson(); } void N(ServiceCollection s) { s.AddApp(); } void O(IServiceCollection i) { i.AddApp(); } }` };
+    expect(await run(files, 's:a.cs#C.M')).toEqual(['a.cs#E.ToJson']);
+    expect(await run(files, 's:a.cs#C.N')).toEqual(['a.cs#E.AddApp ?']);
+    expect(await run(files, 's:a.cs#C.O')).toEqual(['a.cs#E.AddApp']);
   });
 
   it('LINQ 로 꺼낸 원소 · 제네릭 반환 · 넘긴 메서드', async () => {

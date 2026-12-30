@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { cleanComment } from '../extract/symbols.js';
-import { CallRef, ClassDecl, clipSignature, eachKid, emptyUnit, Expr, field, FileUnit, fromInside, FnDecl, kids, LanguageSpec, Locals, Modules, operands, ReadContext, SyntaxNode } from './spec.js';
+import { Binding, CallRef, ClassDecl, clipSignature, eachKid, emptyUnit, Expr, field, FileUnit, fromInside, FnDecl, kids, LanguageSpec, Locals, Modules, operands, ReadContext, SyntaxNode } from './spec.js';
 
 interface Ctx {
   scope: string[];
@@ -54,6 +54,8 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
     if (fn?.type === 'identifier') {
       const local = ctx.locals?.get(fn.text);
       // cls()
+      // 함수 안에서 가져오거나 만든 이름
+      if (local?.k === 'name' && local.name.includes('@')) return { form: 'plain', name: local.name };
       if (local?.k === 'self' && ctx.cls) return { form: 'new', name: ctx.cls.name };
       return ctx.locals?.has(fn.text) ? undefined : { form: 'plain', name: fn.text };
     }
@@ -125,10 +127,18 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
   function addClass(node: SyntaxNode, ctx: Ctx) {
     const args = field(node, 'superclasses');
     const body = field(node, 'body');
-    const cls: ClassDecl = {
-      name: field(node, 'name')!.text, scope: ctx.scope, file: rc.rel, line: node.startPosition.row + 1, doc: docstring(body),
-      bases: args ? kids(args).map((a) => typeName(a)).filter((b): b is string => !!b) : [], fields: new Map(), protos: new Map(),
+    const label = field(node, 'name')!.text;
+    // 함수마다 같은 이름으로 만든 class(테스트의 Fake)를 구분한다
+    const name = ctx.fn ? `${label}@${node.startPosition.row + 1}` : label;
+    const local = (b: string) => {
+      const known = ctx.locals?.get(b);
+      return known?.k === 'name' ? known.name : b;
     };
+    const cls: ClassDecl = {
+      name, ...(ctx.fn ? { label } : {}), scope: ctx.scope, file: rc.rel, line: node.startPosition.row + 1, doc: docstring(body),
+      bases: args ? kids(args).map((a) => typeName(a)).filter((b): b is string => !!b).map(local) : [], fields: new Map(), protos: new Map(),
+    };
+    if (ctx.fn) ctx.locals!.set(label, { k: 'name', name });
     unit.classes.push(cls);
     if (args) for (const a of kids(args)) walk(a, ctx);
     if (body) for (const c of kids(body)) walk(c, { scope: [...ctx.scope, cls.name], cls });
@@ -171,7 +181,14 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
     if (value) walk(value, ctx);
   }
 
-  function addImport(node: SyntaxNode) {
+  function addImport(node: SyntaxNode, ctx: Ctx) {
+    /** 함수 안의 import 는 그 함수에서만 보인다 */
+    const bind = (alias: string, to: Binding) => {
+      if (!ctx.fn || alias.includes('.')) { unit.bindings.set(alias, to); return; }
+      const name = `${alias}@${node.startPosition.row + 1}`;
+      unit.bindings.set(name, to);
+      ctx.locals!.set(alias, { k: 'name', name });
+    };
     const from = field(node, 'module_name')?.text.replace(/\s+/g, '');
     if (from !== undefined) unit.imports.push(from);
     if (kids(node).some((c) => c.type === 'wildcard_import')) unit.stars.push(from!);
@@ -179,17 +196,17 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
       if (!n) continue;
       const path = (n.type === 'aliased_import' ? field(n, 'name')! : n).text;
       const alias = n.type === 'aliased_import' ? field(n, 'alias')!.text : path;
-      if (from !== undefined) unit.bindings.set(alias, { module: from, name: path });
+      if (from !== undefined) bind(alias, { module: from, name: path });
       else {
         unit.imports.push(path);
-        unit.bindings.set(alias, { module: path });
+        bind(alias, { module: path });
       }
     }
   }
 
   function walk(node: SyntaxNode, ctx: Ctx) {
     switch (node.type) {
-      case 'import_statement': case 'import_from_statement': return addImport(node);
+      case 'import_statement': case 'import_from_statement': return addImport(node, ctx);
       case 'future_import_statement': return;
       case 'class_definition': return addClass(node, ctx);
       case 'function_definition': return addFunction(node, ctx, []);
@@ -291,6 +308,31 @@ function modules(units: Map<string, FileUnit>): Modules {
   }
   const fileAt = (path: string) => [`${path}.py`, `${path}.pyi`, path ? `${path}/__init__.py` : '__init__.py'].find((f) => units.has(f));
 
+  /** `src/a/b.py` 에서 `a/b` 부터의 길이 */
+  const tailLength = (file: string, path: string) => file.length - file.lastIndexOf(path);
+  const shadowed = new Map<string, boolean>();
+  /**
+   * dir 의 top(redis.py · redis/)이 같은 이름의 외부 패키지를 감싼 것인지. 자기 안에서 `from redis import Redis` 처럼
+   * 자기 이름을 가져오는데 그 이름이 자기 안에 없으면, 이 repo 에서 redis 는 외부 패키지다
+   */
+  const shadows = (dir: string, top: string): boolean => {
+    const base = dir ? `${dir}/${top}` : top;
+    const known = shadowed.get(base);
+    if (known !== undefined) return known;
+    let outside = false;
+    for (const [rel, u] of units) {
+      if (rel !== `${base}.py` && !rel.startsWith(`${base}/`)) continue;
+      for (const b of u.bindings.values()) {
+        if (b.module !== top && !b.module.startsWith(`${top}.`)) continue;
+        const at = fileAt(`${dir ? `${dir}/` : ''}${b.module.replace(/\./g, '/')}`);
+        const inside = at && at !== rel && (!b.name || units.get(at)!.bindings.has(b.name) || units.get(at)!.stars.length || defines(at, b.name));
+        if (!inside && !(b.name && fileAt(`${dir ? `${dir}/` : ''}${b.module.replace(/\./g, '/')}/${b.name}`))) outside = true;
+      }
+    }
+    shadowed.set(base, outside);
+    return outside;
+  };
+
   const cache = new Map<string, string | undefined>();
   /** `a.b` · `..x` → 파일. 시작점은 이 파일의 위쪽 폴더들 → 흔한 폴더 → (두 단계 이상이면) repo 안에서 하나뿐인 것 */
   const locate = (from: string, module: string): string | undefined => {
@@ -306,12 +348,16 @@ function modules(units: Map<string, FileUnit>): Modules {
     } else {
       const roots: string[] = [];
       for (let dir = posix.dirname(from); dir !== '.'; dir = posix.dirname(dir)) roots.push(dir);
-      // package(__init__.py 가 있는 폴더) 안의 옆 파일은 절대 import 로 닿지 않는다. app/redis.py 가 있어도 import redis 는 외부 패키지다
-      const open = [...roots, ...ROOTS].filter((d) => !d || !units.has(`${d}/__init__.py`));
-      found = open.map((r) => fileAt(r ? `${r}/${path}` : path)).find((f) => f && f !== from);
+      // package(__init__.py 가 있는 폴더) 안의 옆 파일은 그 폴더에서 실행할 때만 닿으므로 뒤로 미룬다
+      const all = [...roots, ...ROOTS];
+      const isPackage = (d: string) => !!d && units.has(`${d}/__init__.py`);
+      const top = path.split('/')[0];
+      found = [...all.filter((d) => !isPackage(d)), ...roots.filter(isPackage)]
+        .filter((d) => !shadows(d, top))
+        .map((r) => fileAt(r ? `${r}/${path}` : path)).find((f) => f && f !== from);
       if (!found && path.includes('/')) {
         const all = byTail.get(path) ?? [];
-        if (all.length === 1) found = all[0];
+        if (all.length === 1 && !shadows(all[0].slice(0, -tailLength(all[0], path)).replace(/\/$/, ''), top)) found = all[0];
       }
     }
     cache.set(key, found);
