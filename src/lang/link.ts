@@ -405,12 +405,13 @@ export function createLinker(spec: LanguageSpec, units: Map<string, FileUnit>, m
       const want = f.extension!;
       if (!want) return true;
       if (on !== 'unknown' && on !== 'external') {
-        // repo 밖 타입을 받으면 그것을 상속한 class 여야 한다
-        if ([...lineage(on)].some((at) => at.parts.some((p) => p.bases.some((b) => last(b) === last(want))))) return true;
         const target = findClass(want, f.file, f.scope);
-        return !!target && target !== 'ambiguous' && [...lineage(on)].some((at) => at.key === target.key);
+        if (target) return target !== 'ambiguous' && [...lineage(on)].some((at) => at.key === target.key);
+        // repo 밖 타입을 받으면 그것을 상속한 class 여야 한다
+        return [...lineage(on)].some((at) => at.parts.some((p) => p.bases.some((b) => last(b) === last(want) && !findClass(b, p.file, p.scope))));
       }
-      if (!written) return false;
+      // 이름만 같은 repo 안 class 를 받는 메서드는 밖의 타입에 쓰지 못한다
+      if (!written || (on === 'external' && want !== '[]' && findClass(want, f.file, f.scope))) return false;
       return want === '[]' ? written.name.endsWith('[]') : last(want) === last(written.name);
     });
     if (same.length) return pick(same, undefined, []);

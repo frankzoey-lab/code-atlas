@@ -271,7 +271,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     <div>
       <div class="label" data-i18n="map.display">Display</div>
       <div class="opts">
-        <label><input type="checkbox" id="ov-quiet" checked autocomplete="off"> <span data-i18n="quiet">Hide constructors, operators and simple getters</span></label>
+        <label><input type="checkbox" id="ov-quiet" checked autocomplete="off"> <span data-i18n="quiet">Hide short constructors, operators and simple getters</span></label>
         <label id="ov-map-opts"><input type="checkbox" id="ov-all" autocomplete="off"> <span data-i18n="ov.allEdges">Show weak links too</span></label>
       </div>
     </div>
@@ -296,7 +296,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       </div>
       <div class="opts" style="margin-top:8px">
         <label><input type="checkbox" id="fx-imports" autocomplete="off"> <span data-i18n="fx.imports">Also show import-only relations</span></label>
-        <label><input type="checkbox" id="fx-quiet" checked autocomplete="off"> <span data-i18n="quiet">Hide constructors, operators and simple getters</span></label>
+        <label><input type="checkbox" id="fx-quiet" checked autocomplete="off"> <span data-i18n="quiet">Hide short constructors, operators and simple getters</span></label>
       </div>
     </div>
     <div>
@@ -435,13 +435,13 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
   // ---------- 언어 (영어 기본, 한국어) ----------
   const I18N = {
     en: {
-      'tab.overview': 'Overview', quiet: 'Hide constructors, operators and simple getters',
+      'tab.overview': 'Overview', quiet: 'Hide short constructors, operators and simple getters',
       'ov.view': 'View', 'ov.map': 'Structure', 'ov.flow': 'Run flow', 'ov.where': 'Where you are', 'ov.searchPh': 'Folder, file, class or function', 'ov.noHit': 'Nothing found.',
       'ov.allEdges': 'Show weak links too', 'ov.fns': '{n} functions', 'ov.lines': '{n} lines', 'ov.same': '{n} with this name', 'ov.twins': '+{n} identical file', 'ov.twinList': 'Same contents:',
       'ov.links': '{n} function-to-function links', 'ov.enter': 'Look inside', 'ov.toFocus': 'Open in Focus', 'ov.keyFns': 'Most connected functions (times called)',
-      'ov.rest': '{n} more, less connected', 'ov.others': '{n} more', 'ov.none': 'No functions here.', 'ov.hiddenEdges': '{n} weak links are hidden.', 'ov.showAll': 'Show all',
+      'ov.rest': '{n} more, less connected', 'ov.others': '{n} more', 'ov.none': 'No functions here.', 'ov.hiddenEdges': '{n} weak links are hidden.', 'ov.showAll': 'Show all', 'ov.quietLinks': '{n} links of hidden functions (short constructors and the like) are left out.', 'ov.top': 'Top-level code',
       'ov.help': 'Callers are on top, what they use is below. A thicker line means more links between functions. Click a box to see what it touches; use › or double-click to look inside.',
-      'ov.helpFlow': 'Starts from functions nothing else calls and follows their calls in source order. The number is how many functions are reached from there.',
+      'ov.helpFlow': 'Starts from functions nothing else calls (or one of a group that only call each other) and follows their calls in source order. The number is how many functions are reached from there.',
       'ov.flowHint': '{n} starting points. Open a step to see what it calls, in source order.', 'ov.noFlow': 'No starting point with further calls here.', 'ov.small': '+{n} small calls', 'ov.loop': 'calls back', 'ov.reach': 'Functions reached from here',
       view: 'View', 'tab.focus': 'Focus', 'tab.map': 'Full map', 'tab.analysis': 'Analysis',
       'an.searchPh': 'Function or file name', 'an.kinds': 'Show', 'an.dups': 'Duplicate functions', 'an.calls': 'Call cycles (mutual recursion)', 'an.imports': 'Import cycles', 'an.minSim': 'Minimum similarity', 'an.jevOnly': 'Only those Jev judged the same', 'an.features': 'Features with results (number of results; an item shows if any of its members is on)', 'an.identical': 'Identical structure · {n} functions', 'an.similar': 'Similar {pct}%', 'an.tokens': '{n} tokens', 'an.jevSame': 'Jev: same job {c}', 'an.jevDiff': 'Jev: different {c}', 'an.callCycle': 'Call cycle · {n} functions', 'an.importCycle': 'Import cycle · {n} files', 'an.more': '+{n} more in this cycle', 'an.none': 'Nothing matches the filters.', 'an.shown': '{n} of {total} shown', 'an.goFocus': 'Show in focus view', 'an.members': 'All members', 'an.jevFirstTwo': '(first two)', 'an.jevUnsure': 'Jev: unsure ({answer} {c})', 'an.answerSame': 'same', 'an.answerDiff': 'different', search: 'Search',
@@ -476,13 +476,13 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       'note.ambiguous': 'Several routes match: {routes}', 'note.noListener': 'Nothing in {repo} listens to it', 'note.noEmitter': 'Nothing in {repo} emits it',
     },
     ko: {
-      'tab.overview': '개요', quiet: '생성자 · 연산자 · 단순 getter 숨기기',
+      'tab.overview': '개요', quiet: '짧은 생성자 · 연산자 · 단순 getter 숨기기',
       'ov.view': '보기', 'ov.map': '구조', 'ov.flow': '실행 흐름', 'ov.where': '지금 위치', 'ov.searchPh': '폴더 · 파일 · class · 함수', 'ov.noHit': '찾은 것이 없습니다.',
       'ov.allEdges': '약한 연결도 보기', 'ov.fns': '함수 {n}개', 'ov.lines': '{n}줄', 'ov.same': '같은 이름 {n}개', 'ov.twins': '같은 파일 {n}개 더', 'ov.twinList': '내용이 같은 파일:',
       'ov.links': '함수 사이 연결 {n}', 'ov.enter': '안으로 들어가기', 'ov.toFocus': '포커스로 보기', 'ov.keyFns': '연결이 많은 함수 (불린 곳 수)',
-      'ov.rest': '연결이 적은 {n}개', 'ov.others': '그 밖 {n}개', 'ov.none': '여기에는 함수가 없습니다.', 'ov.hiddenEdges': '약한 연결 {n}개를 숨겼습니다.', 'ov.showAll': '모두 보기',
+      'ov.rest': '연결이 적은 {n}개', 'ov.others': '그 밖 {n}개', 'ov.none': '여기에는 함수가 없습니다.', 'ov.hiddenEdges': '약한 연결 {n}개를 숨겼습니다.', 'ov.showAll': '모두 보기', 'ov.quietLinks': '숨긴 함수(짧은 생성자 등)의 연결 {n}개는 빠져 있습니다.', 'ov.top': '최상위 코드',
       'ov.help': '위가 부르는 쪽, 아래가 불리는 쪽입니다. 선이 굵을수록 함수 사이 연결이 많습니다. 상자를 누르면 이어진 것만 밝아지고, › 나 더블클릭으로 안으로 들어갑니다.',
-      'ov.helpFlow': '아무도 부르지 않는 함수에서 시작해, 부르는 함수를 코드에 나오는 순서로 따라갑니다. 숫자는 거기서 닿는 함수 수입니다.',
+      'ov.helpFlow': '아무도 부르지 않는 함수(서로만 부르는 묶음은 그중 하나)에서 시작해, 부르는 함수를 코드에 나오는 순서로 따라갑니다. 숫자는 거기서 닿는 함수 수입니다.',
       'ov.flowHint': '시작점 {n}개. 펼치면 부르는 함수가 코드에 나오는 순서로 나옵니다.', 'ov.noFlow': '여기에는 다른 함수를 부르는 시작점이 없습니다.', 'ov.small': '작은 호출 {n}개', 'ov.loop': '되돌아감', 'ov.reach': '여기서 닿는 함수 수',
       view: '보기', 'tab.focus': '포커스', 'tab.map': '전체 지도', 'tab.analysis': '분석',
       'an.searchPh': '함수 · 파일 이름', 'an.kinds': '보기', 'an.dups': '중복 함수', 'an.calls': '호출 순환 (상호 재귀)', 'an.imports': 'import 순환', 'an.minSim': '최소 유사도', 'an.jevOnly': 'Jev 가 같다고 본 것만', 'an.features': '결과가 있는 기능 (옆 숫자는 결과 수, 묶음 안 하나라도 켜진 기능이면 보임)', 'an.identical': '구조가 똑같음 · 함수 {n}개', 'an.similar': '비슷함 {pct}%', 'an.tokens': '토큰 {n}', 'an.jevSame': 'Jev: 같은 일 {c}', 'an.jevDiff': 'Jev: 다름 {c}', 'an.callCycle': '호출 순환 · 함수 {n}개', 'an.importCycle': 'import 순환 · 파일 {n}개', 'an.more': '이 순환에 {n}개 더', 'an.none': '필터에 맞는 것이 없습니다.', 'an.shown': '{total}개 중 {n}개', 'an.goFocus': '포커스로 보기', 'an.members': '전체 목록', 'an.jevFirstTwo': '(앞의 두 함수)', 'an.jevUnsure': 'Jev: 애매 ({answer} {c})', 'an.answerSame': '같음', 'an.answerDiff': '다름', search: '찾기',
@@ -625,7 +625,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
   };
 
   // ---------- 구조를 가리는 함수 ----------
-  /** 생성자 · 소멸자 · 연산자 · 한 줄짜리 getter 숨기기 (개요 · 포커스가 함께 쓴다) */
+  /** 짧은 생성자 · 소멸자 · 연산자 · 한 줄짜리 getter 숨기기 (개요 · 포커스가 함께 쓴다) */
   const QUIET = { on: true };
   const callsOut = new Set(G.edges.filter((e) => e.kind !== 'import').map((e) => e.source));
   const noiseMemo = new Map();
@@ -636,7 +636,8 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     const owner = n.kind === 'method' ? nodes.get(n.parent)?.name : parts[parts.length - 2];
     // C 계열은 여는 괄호 · 머리를 따로 적어 같은 일도 줄이 더 길다
     const short = (n.lines || Infinity) <= (/\.[jt]sx?$|\.py$/.test(n.path) ? 3 : 7);
-    const noise = name === owner || /^~|^operator\b|^_GLOBAL_|^__(?!call__)\w+__$/.test(name)
+    // 긴 생성자 · 연산자에는 읽을 내용이 있다
+    const noise = ((n.lines || 0) <= 30 && (name === owner || /^~|^operator\b|^_GLOBAL_|^__(?!call__)\w+__$/.test(name)))
       || (n.kind === 'method' && short && !callsOut.has(n.id) && /^(get|set|is|has)(?=[A-Z_])|^(size|begin|end|empty|length)$/.test(name));
     noiseMemo.set(n.id, noise);
     return noise;
@@ -1625,7 +1626,14 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
         ${editorButton(n)}</div>
       ${infoHtml(n)}${typeInfoHtml(n)}
       ${fxList(out, ids, outLabel)}
-      ${fxList(inc, ids, incLabel)}`;
+      ${fxList(inc, ids, incLabel)}${fxQuietNote(ids)}`;
+  }
+  /** 숨긴 함수 때문에 빠진 관계 수 */
+  function fxQuietNote(ids) {
+    if (!QUIET.on || FX.level !== 'fn' || isNoise(nodes.get(FX.focus))) return '';
+    const own = new Set(ids);
+    const n = G.edges.filter((e) => (e.kind !== 'import' || FX.imports) && ((own.has(e.source) && isNoise(nodes.get(e.target))) || (own.has(e.target) && isNoise(nodes.get(e.source))))).length;
+    return n ? `<p class="path">${esc(T('ov.quietLinks', { n }))}</p>` : '';
   }
 
   // ---------- 트리 ----------
@@ -2189,19 +2197,27 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     ovIn.get(l.t).push(l);
   }
 
-  /** 내용이 같은 파일(심볼 이름이 모두 같음)은 하나로 본다: 대표 → 나머지 */
+  /** 내용이 같은 파일(심볼의 이름 · 줄 수 · signature · 부르는 함수가 모두 같음)은 하나로 본다: 대표 → 나머지 */
   const ovTwins = new Map(), ovTwinOf = new Map();
   {
     const bySig = new Map();
     for (const n of G.nodes) {
       if (n.kind !== 'file') continue;
-      const names = descendantsOf(n.id).map((id) => nodes.get(id).name);
-      if (names.length < 20) continue;
-      const sig = names.sort().join('\n');
+      const inside = descendantsOf(n.id);
+      if (inside.length < 20) continue;
+      const sig = inside.map((id) => {
+        const x = nodes.get(id);
+        return [x.name, x.lines || '', x.signature || '', ...(ovOut.get(id) || []).map((l) => nodes.get(l.t).name).sort()].join('|');
+      }).sort().join('\n');
       if (bySig.has(sig)) { ovTwins.get(bySig.get(sig)).push(n.id); ovTwinOf.set(n.id, bySig.get(sig)); } else { bySig.set(sig, n.id); ovTwins.set(n.id, []); }
     }
   }
-  const ovHidden = (id) => ancestors(id).some((a) => ovTwinOf.has(a) && a !== OV.scope && !(OV.scope && ancestors(OV.scope).includes(a)));
+  /** 대표가 같은 범위 안에 보일 때만 나머지를 숨긴다. 나머지만 있는 폴더에 들어가면 그 파일이 보여야 한다 */
+  const ovTwinHidden = (id) => {
+    const rep = ovTwinOf.get(id);
+    return !!rep && (!OV.scope || (ancestors(rep).includes(OV.scope) && !ancestors(OV.scope).includes(id)));
+  };
+  const ovHidden = (id) => ancestors(id).some(ovTwinHidden);
 
   const ovStatsMemo = new Map();
   /** 이 안의 함수 수 · 줄 수 */
@@ -2217,8 +2233,8 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
 
   /** 지금 범위를 상자들로 나눈다. 상자가 너무 적거나 하나에 절반 가까이 몰려 있으면 그 폴더를 한 단계 더 펼친다 */
   function ovUnits(scope) {
-    const kidsIn = (id) => (children.get(id) || []).filter((c) => !ovTwinOf.has(c) || c === scope);
-    let ids = (scope ? kidsIn(scope) : ovRoots.filter((c) => !ovTwinOf.has(c))).filter((id) => ovStats(id).fns || nodes.get(id).kind === 'class');
+    const kidsIn = (id) => (children.get(id) || []).filter((c) => !ovTwinHidden(c));
+    let ids = (scope ? kidsIn(scope) : ovRoots.filter((c) => !ovTwinHidden(c))).filter((id) => ovStats(id).fns || nodes.get(id).kind === 'class');
     const total = ids.reduce((s, id) => s + ovStats(id).fns, 0);
     for (;;) {
       const next = ids.filter((id) => ['repo', 'dir'].includes(nodes.get(id).kind) || (ids.length === 1 && nodes.get(id).kind === 'file'))
@@ -2244,11 +2260,19 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       for (let i = c.length - 1; i >= 0; i--) if (at.has(c[i])) return at.get(c[i]);
       return undefined;
     };
+    // 파일 안을 볼 때 최상위 코드의 호출은 파일 자신이 부른다
+    const top = scope && nodes.get(scope).kind === 'file' && ovOut.has(scope) ? { id: scope, ids: [scope], fn: false, top: true } : undefined;
+    if (top) units.set(scope, top);
     const edges = new Map();
+    let quiet = 0;
     for (const u of units.values()) Object.assign(u, { in: 0, out: 0, outside: 0 });
     for (const l of ovLinks) {
-      if (QUIET.on && (isNoise(nodes.get(l.t)) || isNoise(nodes.get(l.s)))) continue;
-      const a = unitOf(l.s), b = unitOf(l.t);
+      const a = l.s === scope ? top : unitOf(l.s), b = unitOf(l.t);
+      if (QUIET.on && (isNoise(nodes.get(l.t)) || isNoise(nodes.get(l.s)))) {
+        const inside = (id) => !ovHidden(id) && (!scope || ancestors(id).includes(scope));
+        if ((!a || a !== b) && inside(l.s) && inside(l.t)) quiet++;
+        continue;
+      }
       if (!a || !b) { if (b && !ovHidden(l.s)) b.outside++; continue; }
       if (a === b) continue;
       const key = `${a.id}|${b.id}`;
@@ -2270,7 +2294,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     const keep = new Set(strong.slice(0, Math.max(8, Math.round(shown.length * 1.2))));
     for (const u of shown) { const top = strong.find((e) => e.a === u || e.b === u); if (top) keep.add(top); }
     const drawn = OV.allEdges ? list : list.filter((e) => keep.has(e));
-    return { shown, rest, edges: drawn, hidden: list.length - drawn.length, all: list };
+    return { shown, rest, edges: drawn, hidden: list.length - drawn.length, links: [...edges.values()], quiet };
   }
 
   /** 부르는 쪽이 위로: 순환은 약한 쪽을 되돌아가는 선으로 보고 층을 정한 뒤, 선이 덜 겹치게 좌우를 맞춘다 */
@@ -2288,7 +2312,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     const rank = new Map(order.map((u) => [u, 0]));
     for (const u of order) for (const e of edges) if (e.a === u && pos.get(e.b) > pos.get(u)) rank.set(e.b, Math.max(rank.get(e.b), rank.get(u) + 1));
     // 층 하나에 다 안 들어가면 줄을 나눈다
-    const per = Math.max(2, Math.floor((width - 40 + OV_GAP) / (OV_W + OV_GAP)));
+    const per = Math.max(1, Math.floor((width - 40 + OV_GAP) / (OV_W + OV_GAP)));
     const rows = [];
     for (let r = 0; r <= Math.max(0, ...rank.values()); r++) {
       const row = order.filter((u) => rank.get(u) === r);
@@ -2326,8 +2350,10 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     if (n.kind === 'dir' && !top && nodes.get(n.parent)?.kind === 'repo') return `${nodes.get(n.parent).name} / ${n.name}`;
     return n.kind === 'file' ? labelOf(n) : nodeName(n);
   };
+  const ovTitle = (u) => (u.top ? T('ov.top') : ovName(u.id));
   const ovSub = (u) => {
     const n = nodes.get(u.id);
+    if (u.top) return ovName(u.id);
     if (u.fn) return [n.lines ? T('ov.lines', { n: n.lines.toLocaleString() }) : '', u.ids.length > 1 ? T('ov.same', { n: u.ids.length }) : ''].filter(Boolean).join(' · ') || KIND[n.kind];
     const s = ovStats(u.id);
     const twins = ovTwins.get(u.id)?.length;
@@ -2335,7 +2361,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
   };
 
   let ovNow = null;
-  function drawOverview() {
+  function renderOverview() {
     document.getElementById('ov-map-mode').setAttribute('aria-pressed', String(OV.mode === 'map'));
     document.getElementById('ov-flow-mode').setAttribute('aria-pressed', String(OV.mode === 'flow'));
     document.getElementById('ov-map-opts').hidden = OV.mode !== 'map';
@@ -2364,51 +2390,103 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       }
       const on = OV.sel && (e.a.id === OV.sel || e.b.id === OV.sel);
       if (on || (!OV.sel && view.edges.length <= 16)) labels.push(`<text x="${lx}" y="${ly}" class="${on ? 'on' : ''}">${e.n}</text>`);
-      return `<path d="${d}" class="${on ? 'on' : OV.sel ? 'off' : ''}${e.sure ? '' : ' guess'}${Math.abs(e.b.y - e.a.y) > OV_H + OV_ROW ? ' far' : ''}" stroke-width="${Math.min(9, 1.2 + Math.log2(e.n) * 0.95).toFixed(1)}" marker-end="url(#ov-arrow${on ? '-on' : ''})"><title>${esc(`${ovName(e.a.id)} → ${ovName(e.b.id)} · ${T('ov.links', { n: e.n })}`)}</title></path>`;
+      return `<path d="${d}" class="${on ? 'on' : OV.sel ? 'off' : ''}${e.sure ? '' : ' guess'}${Math.abs(e.b.y - e.a.y) > OV_H + OV_ROW ? ' far' : ''}" stroke-width="${Math.min(9, 1.2 + Math.log2(e.n) * 0.95).toFixed(1)}" marker-end="url(#ov-arrow${on ? '-on' : ''})"><title>${esc(`${ovTitle(e.a)} → ${ovTitle(e.b)} · ${T('ov.links', { n: e.n })}`)}</title></path>`;
     });
-    const boxes = view.shown.map((u) => {
+    // Tab 이 보이는 순서대로 가게
+    const boxes = [...view.shown].sort((a, b) => a.y - b.y || a.x - b.x).map((u) => {
       const n = nodes.get(u.id);
       const cls = [u.id === OV.sel ? 'on' : OV.sel && !near.has(u.id) ? 'off' : '', u.fn ? 'fn' : ''].join(' ');
       return `<div class="ov-box ${cls}" style="left:${u.x}px;top:${u.y}px;width:${OV_W}px;height:${OV_H}px;--c:${safeColor(color[n.feature])}">
-        <button class="ov-pick" data-ov="${esc(u.id)}" title="${esc(n.path)}"><b>${esc(ovName(u.id))}</b><small>${esc(ovSub(u))}</small></button>
-        ${OV_OPENABLE.has(n.kind) ? `<button class="ov-in" data-ov-in="${esc(u.id)}" aria-label="${esc(T('ov.enter'))}" title="${esc(T('ov.enter'))}">›</button>` : ''}</div>`;
+        <button class="ov-pick" data-ov="${esc(u.id)}" aria-pressed="${u.id === OV.sel}" title="${esc(n.path)}"><b>${esc(ovTitle(u))}</b><small>${esc(ovSub(u))}</small></button>
+        ${OV_OPENABLE.has(n.kind) && !u.top ? `<button class="ov-in" data-ov-in="${esc(u.id)}" aria-label="${esc(T('ov.enter'))}" title="${esc(T('ov.enter'))}">›</button>` : ''}</div>`;
     });
     const rest = view.rest.length ? `<div class="ov-rest"><div class="label">${esc(T(view.shown.some((u) => u.in + u.out) ? 'ov.rest' : 'ov.others', { n: view.rest.length }))}</div>
-      ${view.rest.slice(0, OV.more.has('rest') ? 400 : 24).map((u) => `<button data-ov="${esc(u.id)}" class="${u.id === OV.sel ? 'on' : ''}" title="${esc(nodes.get(u.id).path)}">${esc(ovName(u.id))}${u.ids.length > 1 ? ` ×${u.ids.length}` : ''}</button>`).join('')}
+      ${view.rest.slice(0, OV.more.has('rest') ? Infinity : 24).map((u) => `<button data-ov="${esc(u.id)}" class="${u.id === OV.sel ? 'on' : ''}" aria-pressed="${u.id === OV.sel}" title="${esc(nodes.get(u.id).path)}">${esc(ovTitle(u))}${u.ids.length > 1 ? ` ×${u.ids.length}` : ''}</button>`).join('')}
       ${view.rest.length > 24 && !OV.more.has('rest') ? `<button data-ov-more="rest" class="more">${esc(T('fx.more', { n: view.rest.length - 24 }))}</button>` : ''}</div>` : '';
     ovBox.innerHTML = `${crumbs}${view.shown.length ? `<div class="ov-canvas" style="width:${width}px;height:${height}px"><svg width="${width}" height="${height}" aria-hidden="true">
       <defs>${['', '-on'].map((k) => `<marker id="ov-arrow${k}" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M1 1 8 5 1 9" class="head${k}"/></marker>`).join('')}</defs>
       ${paths.join('')}${labels.join('')}</svg>${boxes.join('')}</div>` : `<p class="empty">${esc(T('ov.none'))}</p>`}
-      ${view.hidden ? `<p class="ov-note">${esc(T('ov.hiddenEdges', { n: view.hidden }))} <button class="btn" data-ov-all>${esc(T('ov.showAll'))}</button></p>` : ''}${rest}`;
+      ${view.hidden ? `<p class="ov-note">${esc(T('ov.hiddenEdges', { n: view.hidden }))} <button class="btn" data-ov-all>${esc(T('ov.showAll'))}</button></p>` : ''}${view.quiet ? `<p class="ov-note">${esc(T('ov.quietLinks', { n: view.quiet }))}</p>` : ''}${rest}`;
     ovDetail();
+  }
+  let ovDrawn = '';
+  /** 다시 그리면 누른 버튼이 새것으로 바뀐다. 키보드로 이어서 쓸 수 있게 같은 자리로 focus 를 돌려준다 */
+  function drawOverview() {
+    const act = document.activeElement, detail = document.getElementById('detail');
+    const box = [ovBox, detail].find((b) => b !== act && b.contains(act));
+    const before = box && [...box.querySelectorAll('button')].indexOf(act);
+    const attr = box && [...act.attributes].find((a) => a.name.startsWith('data-ov'));
+    const moved = ovDrawn !== `${OV.mode}|${OV.scope}`;
+    ovDrawn = `${OV.mode}|${OV.scope}`;
+    renderOverview();
+    if (!box || document.contains(act)) return;
+    const all = [...box.querySelectorAll('button')];
+    const same = attr ? all.filter((b) => b.getAttribute(attr.name) === attr.value) : [];
+    const picked = OV.sel && ovBox.querySelector(`[data-ov="${CSS.escape(OV.sel)}"]`);
+    // "더 보기"를 누르면 그 자리에 새로 나온 첫 항목, 다른 범위로 가면 고른 상자나 지금 위치
+    const next = moved || box === detail ? picked || ovBox.querySelector('[aria-current]') || ovBox.querySelector('button')
+      : same.includes(all[before]) ? all[before] : same[0] || all[before] || ovBox.querySelector('button');
+    next?.focus({ preventScroll: !moved });
   }
 
   // ---------- 실행 흐름 ----------
+  const CTOR = /^(__init__|__new__|__post_init__|constructor)$/;
+  /** class 를 만들면 불리는 생성자들 */
+  const ovCtors = (id) => {
+    const name = nodes.get(id).name.split('::').pop();
+    return (children.get(id) || []).filter((c) => { const x = nodes.get(c); return x.kind === 'method' && (x.name === name || CTOR.test(x.name)); });
+  };
+  const ovStepsMemo = new Map();
+  /** 이 함수가 부르는 것. class 는 생성자가 부르는 것까지, 숨긴 함수는 건너뛰고 그 함수가 부르는 것으로 잇는다 */
+  function ovSteps(id) {
+    const key = `${QUIET.on}|${id}`;
+    if (ovStepsMemo.has(key)) return ovStepsMemo.get(key);
+    const steps = [], passed = new Set([id]);
+    const follow = (from, guess) => {
+      const ctors = nodes.get(from).kind === 'class' ? ovCtors(from).map((t) => ({ s: from, t, n: 1, guess: false })) : [];
+      for (const l of [...(ovOut.get(from) || []), ...ctors]) {
+        if (!QUIET.on || !isNoise(nodes.get(l.t))) steps.push(guess && !l.guess ? { ...l, guess } : l);
+        else if (!passed.has(l.t)) { passed.add(l.t); follow(l.t, guess || l.guess); }
+      }
+    };
+    follow(id, false);
+    ovStepsMemo.set(key, steps);
+    return steps;
+  }
   const ovReachMemo = new Map();
   /** 여기서 시작해 닿는 함수 수 (자기 포함) */
   function ovReach(id) {
     const key = `${QUIET.on}|${id}`;
     if (ovReachMemo.has(key)) return ovReachMemo.get(key);
     const seen = new Set([id]);
-    for (const x of seen) for (const l of ovOut.get(x) || []) if (!(QUIET.on && isNoise(nodes.get(l.t)))) seen.add(l.t);
+    for (const x of seen) for (const l of ovSteps(x)) seen.add(l.t);
     ovReachMemo.set(key, seen.size);
     return seen.size;
   }
   const ovInScope = (id) => (!OV.scope || ancestors(id).includes(OV.scope)) && !ovHidden(id);
-  /** 범위 안에서 아무도 부르지 않는 함수 = 시작점. 닿는 함수가 많은 순이고 main 은 앞으로 당긴다 (작은 스크립트의 main 이 큰 화면보다 앞서지는 않게) */
+  /**
+   * 범위 안에서 아무도 부르지 않는 함수 = 시작점. 닿는 함수가 많은 순이고 main 은 앞으로 당긴다 (작은 스크립트의 main 이 큰 화면보다 앞서지는 않게).
+   * 서로만 부르는 묶음은 어디서도 닿지 않으므로 그중 가장 많이 닿는 것을 시작점에 더한다
+   */
   function ovEntries() {
-    return G.nodes.filter((n) => FN_KINDS.has(n.kind) && ovOut.has(n.id) && !(QUIET.on && isNoise(n)) && ovInScope(n.id)
-      && !(ovIn.get(n.id) || []).some((l) => l.s !== n.id && ovInScope(l.s) && nodes.get(l.s).kind !== 'file'))
-      .map((n) => ({ id: n.id, reach: ovReach(n.id), main: n.name === 'main' ? 20 : 1 }))
-      .filter((x) => x.reach > 1)
+    const all = G.nodes.filter((n) => (FN_KINDS.has(n.kind) || n.kind === 'class') && !(QUIET.on && isNoise(n)) && ovInScope(n.id) && ovSteps(n.id).some((l) => l.t !== n.id));
+    const called = new Set();
+    for (const n of all) for (const l of ovSteps(n.id)) if (l.t !== n.id) called.add(l.t);
+    const seen = new Set();
+    const mark = (id) => { const from = new Set([id]); for (const x of from) if (!seen.has(x)) { seen.add(x); for (const l of ovSteps(x)) from.add(l.t); } };
+    const first = all.filter((n) => !called.has(n.id));
+    for (const n of first) mark(n.id);
+    const left = all.filter((n) => !seen.has(n.id)).sort((a, b) => ovReach(b.id) - ovReach(a.id));
+    for (const n of left) if (!seen.has(n.id)) { first.push(n); mark(n.id); }
+    return first.map((n) => ({ id: n.id, reach: ovReach(n.id), main: n.name === 'main' ? 20 : 1 }))
       .sort((a, b) => b.reach * b.main - a.reach * a.main);
   }
   /** 부르는 함수들을 코드에 나오는 순서로, 이름이 같은 것은 한 번만 */
   function ovCalls(id) {
     const seen = new Map();
-    for (const l of ovOut.get(id) || []) {
+    for (const l of ovSteps(id)) {
       const n = nodes.get(l.t);
-      if (l.t === id || (QUIET.on && isNoise(n))) continue;
+      if (l.t === id) continue;
       const key = `${n.parent}|${n.name}`;
       if (!seen.has(key)) seen.set(key, l);
     }
@@ -2427,7 +2505,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     const kids = !open ? '' : `<ol>${(fold ? big : calls).map((c) => ovFlowRow(c.t, [...path, id], c)).join('')}${fold ? `<li><button class="ov-small" data-ov-more="${esc(key)}">${esc(T('ov.small', { n: small.length }))}</button></li>` : ''}</ol>`;
     return `<li><div class="ov-step${OV.sel === id ? ' on' : ''}">
       <button class="caret" data-ov-open="${esc(key)}" ${calls.length ? '' : 'disabled'} aria-expanded="${open}" aria-label="${esc(T(open ? 'collapse' : 'expand'))}">${calls.length ? (open ? '▾' : '▸') : '·'}</button>
-      <button class="nm" data-ov="${esc(id)}" title="${esc(`${n.path}${n.line ? `:${n.line}` : ''}`)}"><b>${esc(n.name)}</b>${owner ? `<span>${esc(owner)}</span>` : ''}${l?.guess ? `<span class="guess">${esc(T('guessBadge'))}</span>` : ''}${l?.via ? `<span class="via">${esc(nodes.get(l.via).name)}</span>` : ''}${loop ? `<span>↻ ${esc(T('ov.loop'))}</span>` : ''}</button>
+      <button class="nm" data-ov="${esc(id)}" aria-pressed="${OV.sel === id}" title="${esc(`${n.path}${n.line ? `:${n.line}` : ''}`)}"><b>${esc(n.name)}</b>${owner ? `<span>${esc(owner)}</span>` : ''}${l?.guess ? `<span class="guess">${esc(T('guessBadge'))}</span>` : ''}${l?.via ? `<span class="via">${esc(nodes.get(l.via).name)}</span>` : ''}${loop ? `<span>↻ ${esc(T('ov.loop'))}</span>` : ''}</button>
       ${calls.length ? `<span class="n" title="${esc(T('ov.reach'))}">${ovReach(id).toLocaleString()}</span>` : ''}
       ${n.doc ? `<small>${esc(n.doc.split('\n')[0])}</small>` : ''}</div>${kids}</li>`;
   }
@@ -2443,7 +2521,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       const next = ovCalls(first).map((l) => l.t).sort((a, b) => ovReach(b) - ovReach(a))[0];
       if (next && ovReach(next) > 1) OV.open.add(`${first}>${next}`);
     }
-    const cap = OV.more.has('entries') ? 300 : 15;
+    const cap = OV.more.has('entries') ? Infinity : 15;
     return `<p class="ov-note">${esc(T('ov.flowHint', { n: entries.length }))}</p><ol class="ov-flow">${entries.slice(0, cap).map((x) => ovFlowRow(x.id, [])).join('')}</ol>
       ${entries.length > cap ? `<button class="btn" data-ov-more="entries">${esc(T('fx.more', { n: entries.length - cap }))}</button>` : ''}`;
   }
@@ -2471,11 +2549,15 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     }
     const s = ovStats(id);
     const links = { out: [], in: [] };
-    if (OV.mode === 'map' && ovNow && OV.sel) for (const e of ovNow.all) { if (e.a.id === id) links.out.push([e.b.id, e.n]); if (e.b.id === id) links.in.push([e.a.id, e.n]); }
+    if (OV.mode === 'map' && ovNow && OV.sel) for (const e of ovNow.links) { if (e.a.id === id) links.out.push([e.b.id, e.n]); if (e.b.id === id) links.in.push([e.a.id, e.n]); }
     if (FN_KINDS.has(n.kind)) {
-      links.out = ovCalls(id).map((l) => [l.t, l.n]);
-      links.in = [...new Map((ovIn.get(id) || []).filter((l) => !ovHidden(l.s)).map((l) => [l.s, l.n]))];
+      // 이름이 같은 함수를 묶은 상자는 묶인 함수 전부의 연결을 보인다
+      const ids = (OV.mode === 'map' && ovNow && [...ovNow.shown, ...ovNow.rest].find((u) => u.id === id)?.ids) || [id];
+      const sum = (list, end) => { const m = new Map(); for (const l of list) m.set(l[end], (m.get(l[end]) || 0) + l.n); return [...m]; };
+      links.out = sum(ids.flatMap((x) => ovCalls(x)), 't');
+      links.in = sum(ids.flatMap((x) => ovIn.get(x) || []).filter((l) => !ovHidden(l.s)), 's');
     }
+    for (const rows of [links.out, links.in]) if (!FN_KINDS.has(n.kind)) rows.sort((a, b) => b[1] - a[1]);
     const list = (key, rows) => (rows.length ? `<div><div class="label">${esc(T(key))} (${rows.length})</div><ul>${rows.slice(0, 30).map(([x, c]) => ovRow(x, `×${c}`)).join('')}</ul></div>` : '');
     const twins = ovTwins.get(id) || [];
     box.innerHTML = `<div><h2>${esc(nodeName(n))}</h2><span class="kind">${esc(KIND[n.kind] || n.kind)}</span> <span class="kind" style="border-color:${safeColor(color[n.feature])}">${esc(badgeLabel(n.feature))}</span>
@@ -2498,13 +2580,24 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     if (OV.mode === 'flow') { OV.sel = id; drawOverview(); return; }
     const shown = ovNow && [...ovNow.shown, ...ovNow.rest].find((u) => u.ids.includes(id));
     if (shown) OV.sel = shown.id;
-    else { OV.scope = nodes.get(id).parent || null; OV.more.clear(); OV.sel = ovUnits(OV.scope).shown.concat(ovUnits(OV.scope).rest).find((u) => u.ids.includes(id))?.id ?? null; }
+    else {
+      OV.scope = nodes.get(id).parent || null; OV.more.clear();
+      const view = ovUnits(OV.scope);
+      OV.sel = [...view.shown, ...view.rest].find((u) => u.ids.includes(id))?.id ?? null;
+      // 펼쳐서 상자가 없는 폴더 · 파일은 그 안으로 들어간다
+      if (!OV.sel && OV_OPENABLE.has(nodes.get(id).kind)) OV.scope = id;
+    }
     drawOverview();
   }
+  let ovLast = null;
   const ovClick = (ev) => {
     const hit = (name) => ev.target.closest(`[data-${name}]`)?.getAttribute(`data-${name}`);
     const into = hit('ov-in'), go = hit('ov-go'), pick = hit('ov'), open = hit('ov-open'), more = hit('ov-more');
-    if (into !== undefined) ovEnter(into);
+    // 첫 클릭에 화면을 다시 그려 dblclick 이 오지 않을 수 있으므로, 같은 상자를 잇달아 누른 것으로 본다
+    const twice = ev.detail === 2 && pick !== undefined && pick === ovLast && ev.currentTarget === ovBox && OV.mode === 'map';
+    ovLast = pick;
+    if (twice) { if (OV_OPENABLE.has(nodes.get(pick).kind)) ovEnter(pick); else { showTab('focus'); fxFocus(pick); } }
+    else if (into !== undefined) ovEnter(into);
     else if (go !== undefined) ovGo(go);
     else if (open !== undefined) { if (OV.open.has(open)) OV.open.delete(open); else OV.open.add(open); drawOverview(); }
     else if (more !== undefined) { OV.more.add(more); drawOverview(); }
@@ -2513,11 +2606,6 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     else if (ev.currentTarget === ovBox && OV.sel && OV.mode === 'map') { OV.sel = null; drawOverview(); }
   };
   ovBox.addEventListener('click', ovClick);
-  ovBox.addEventListener('dblclick', (ev) => {
-    const id = ev.target.closest('.ov-box')?.querySelector('[data-ov]')?.dataset.ov;
-    if (!id) return;
-    if (OV_OPENABLE.has(nodes.get(id).kind)) ovEnter(id); else { showTab('focus'); fxFocus(id); }
-  });
   ovBox.addEventListener('mouseover', (ev) => { const id = ev.target.closest('[data-ov]')?.dataset.ov; showTip(id && nodes.get(id), ev.clientX, ev.clientY); });
   ovBox.addEventListener('mouseleave', () => { tip.hidden = true; });
   document.getElementById('detail').addEventListener('click', (ev) => { if (!ovBox.hidden) ovClick(ev); });
@@ -2529,7 +2617,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       const q = input.value.trim().toLowerCase();
       list.hidden = q.length < 2;
       if (list.hidden) return;
-      const hits = G.nodes.filter((n) => (OV_OPENABLE.has(n.kind) || FN_KINDS.has(n.kind)) && n.name.toLowerCase().includes(q) && !ovHidden(n.id) && !(QUIET.on && isNoise(n)))
+      const hits = G.nodes.filter((n) => (OV_OPENABLE.has(n.kind) || FN_KINDS.has(n.kind)) && n.name.toLowerCase().includes(q) && (n.kind === 'class' || ovStats(n.id).fns) && !ovHidden(n.id))
         .sort((a, b) => a.name.length - b.name.length).slice(0, 40);
       list.innerHTML = hits.map((n) => `<button data-ov-go="${esc(n.id)}"><b>${esc(n.name)}</b><small>${esc(`${KIND[n.kind]} · ${n.path}`)}</small></button>`).join('') || `<p class="empty">${esc(T('ov.noHit'))}</p>`;
     };

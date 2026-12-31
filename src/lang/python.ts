@@ -41,8 +41,18 @@ const inner = (n: SyntaxNode) => (n.type === 'call' ? field(n, 'function') : n.t
 
 function read(root: SyntaxNode, rc: ReadContext): FileUnit {
   const unit = emptyUnit(rc.rel, root.hasError);
-  const typed = (node: SyntaxNode | undefined): Expr | undefined => {
+  /** 함수 안에서 가져오거나 만든 이름이면 그 이름으로 (`a.Foo` 는 앞의 a 를 본다) */
+  const localName = (name: string, ctx: Ctx): string => {
+    const [head, ...rest] = name.split('.');
+    const known = ctx.locals?.get(head);
+    return known?.k === 'name' ? [known.name, ...rest].join('.') : name;
+  };
+  const written = (node: SyntaxNode | undefined, ctx: Ctx): string | undefined => {
     const name = typeName(node);
+    return name && localName(name, ctx);
+  };
+  const typed = (node: SyntaxNode | undefined, ctx: Ctx): Expr | undefined => {
+    const name = written(node, ctx);
     return name ? { k: 'type', name } : undefined;
   };
   const emit = (call: CallRef | undefined, ctx: Ctx) => {
@@ -83,7 +93,7 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
       case 'call': {
         const name = field(node, 'function')?.text;
         if (name === 'super') return { k: 'super' };
-        if (name === 'cast' || name === 'typing.cast') return typed(kids(field(node, 'arguments')!)[0]);
+        if (name === 'cast' || name === 'typing.cast') return typed(kids(field(node, 'arguments')!)[0], ctx);
         const call = callRef(node, ctx);
         return call && { k: 'call', call };
       }
@@ -130,18 +140,14 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
     const label = field(node, 'name')!.text;
     // 함수마다 같은 이름으로 만든 class(테스트의 Fake)를 구분한다
     const name = ctx.fn ? `${label}@${node.startPosition.row + 1}` : label;
-    const local = (b: string) => {
-      const known = ctx.locals?.get(b);
-      return known?.k === 'name' ? known.name : b;
-    };
     const cls: ClassDecl = {
       name, ...(ctx.fn ? { label } : {}), scope: ctx.scope, file: rc.rel, line: node.startPosition.row + 1, doc: docstring(body),
-      bases: args ? kids(args).map((a) => typeName(a)).filter((b): b is string => !!b).map(local) : [], fields: new Map(), protos: new Map(),
+      bases: args ? kids(args).map((a) => written(a, ctx)).filter((b): b is string => !!b) : [], fields: new Map(), protos: new Map(),
     };
     if (ctx.fn) ctx.locals!.set(label, { k: 'name', name });
     unit.classes.push(cls);
     if (args) for (const a of kids(args)) walk(a, ctx);
-    if (body) for (const c of kids(body)) walk(c, { scope: [...ctx.scope, cls.name], cls });
+    if (body) for (const c of kids(body)) walk(c, { scope: [...ctx.scope, cls.name], cls, locals: ctx.locals });
   }
 
   function addFunction(node: SyntaxNode, ctx: Ctx, decorators: string[]) {
@@ -159,12 +165,12 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
     } else {
       const fn: FnDecl = {
         name, label: name, scope: ctx.scope, file: rc.rel, line: node.startPosition.row + 1, doc: docstring(body),
-        ...(ctx.cls ? { owner: ctx.cls } : {}), min: 0, max: Infinity, returns: typeName(ret),
+        ...(ctx.cls ? { owner: ctx.cls } : {}), min: 0, max: Infinity, returns: written(ret, ctx),
         signature: clipSignature(`${params?.text ?? '()'}${ret ? `: ${ret.text}` : ''}`), print: rc.print(node), lines: node.endPosition.row - node.startPosition.row + 1,
       };
       unit.fns.push(fn);
-      if (ctx.cls && decorators.some((d) => /(^|\.)(cached_)?property$/.test(d))) ctx.cls.fields.set(name, typed(ret));
-      inner = { ...ctx, fn, locals: new Locals() };
+      if (ctx.cls && decorators.some((d) => /(^|\.)(cached_)?property$/.test(d))) ctx.cls.fields.set(name, typed(ret, ctx));
+      inner = { ...ctx, fn, locals: new Locals(ctx.locals) };
     }
     const list = params ? kids(params) : [];
     list.forEach((p, i) => {
@@ -176,7 +182,7 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
 
   function addParam(p: SyntaxNode, ctx: Ctx) {
     const name = p.type === 'identifier' ? p : field(p, 'name') ?? kids(p)[0];
-    if (name?.type === 'identifier') ctx.locals!.set(name.text, typed(field(p, 'type')) ?? exprOf(field(p, 'value'), ctx));
+    if (name?.type === 'identifier') ctx.locals!.set(name.text, typed(field(p, 'type'), ctx) ?? exprOf(field(p, 'value'), ctx));
     const value = field(p, 'value');
     if (value) walk(value, ctx);
   }
@@ -227,7 +233,7 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
         const type = field(node, 'type');
         const right = field(node, 'right');
         if (right) walk(right, ctx);
-        assign(field(node, 'left'), type ? typed(type) : exprOf(right, ctx), ctx);
+        assign(field(node, 'left'), type ? typed(type, ctx) : exprOf(right, ctx), ctx);
         return;
       }
       case 'named_expression': {
@@ -285,7 +291,10 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
 
   /** 함수를 값으로 넘겨 나중에 불리게 하는 자리 */
   function passed(node: SyntaxNode | undefined, ctx: Ctx) {
-    if (node?.type === 'identifier' && !ctx.locals?.has(node.text)) emit({ form: 'plain', name: node.text }, ctx);
+    if (node?.type === 'identifier') {
+      const name = localName(node.text, ctx);
+      if (!ctx.locals?.has(node.text) || name.includes('@')) emit({ form: 'plain', name }, ctx);
+    }
     else if (node?.type === 'attribute') emit({ form: 'member', name: field(node, 'attribute')!.text, on: exprOf(field(node, 'object'), ctx) }, ctx);
   }
 
@@ -303,32 +312,49 @@ function modules(units: Map<string, FileUnit>): Modules {
     const parts = path.split('/');
     for (let i = 0; i < parts.length; i++) {
       const tail = parts.slice(i).join('/');
-      if (tail) byTail.set(tail, [...(byTail.get(tail) ?? []), rel]);
+      if (!tail) continue;
+      const list = byTail.get(tail);
+      if (list) list.push(rel);
+      else byTail.set(tail, [rel]);
     }
   }
   const fileAt = (path: string) => [`${path}.py`, `${path}.pyi`, path ? `${path}/__init__.py` : '__init__.py'].find((f) => units.has(f));
 
   /** `src/a/b.py` 에서 `a/b` 부터의 길이 */
   const tailLength = (file: string, path: string) => file.length - file.lastIndexOf(path);
+  /** import 의 첫 이름 → 그것을 적은 곳들 */
+  const importsOf = new Map<string, { rel: string; b: Binding }[]>();
+  for (const [rel, u] of units) for (const b of u.bindings.values()) {
+    const top = b.module.split('.')[0];
+    if (!top) continue;
+    const list = importsOf.get(top);
+    if (list) list.push({ rel, b });
+    else importsOf.set(top, [{ rel, b }]);
+  }
   const shadowed = new Map<string, boolean>();
   /**
    * dir 의 top(redis.py · redis/)이 같은 이름의 외부 패키지를 감싼 것인지. 자기 안에서 `from redis import Redis` 처럼
-   * 자기 이름을 가져오는데 그 이름이 자기 안에 없으면, 이 repo 에서 redis 는 외부 패키지다
+   * 자기 이름을 가져오는데 하나도 자기 안에 없으면, 이 repo 에서 redis 는 외부 패키지다.
+   * 일부만 없으면 만들어지는 파일(_version.py · *_pb2.py)이 빠진 것뿐이다
    */
   const shadows = (dir: string, top: string): boolean => {
     const base = dir ? `${dir}/${top}` : top;
     const known = shadowed.get(base);
     if (known !== undefined) return known;
-    let outside = false;
-    for (const [rel, u] of units) {
-      if (rel !== `${base}.py` && !rel.startsWith(`${base}/`)) continue;
-      for (const b of u.bindings.values()) {
-        if (b.module !== top && !b.module.startsWith(`${top}.`)) continue;
-        const at = fileAt(`${dir ? `${dir}/` : ''}${b.module.replace(/\./g, '/')}`);
-        const inside = at && at !== rel && (!b.name || units.get(at)!.bindings.has(b.name) || units.get(at)!.stars.length || defines(at, b.name));
-        if (!inside && !(b.name && fileAt(`${dir ? `${dir}/` : ''}${b.module.replace(/\./g, '/')}/${b.name}`))) outside = true;
-      }
-    }
+    const root = dir ? `${dir}/` : '';
+    const pathOf = (b: Binding) => `${root}${b.module.replace(/\./g, '/')}`;
+    const isModule = (b: Binding) => !!b.name && !!fileAt(`${pathOf(b)}/${b.name}`);
+    const inside = (rel: string, b: Binding) => {
+      if (isModule(b)) return true;
+      const at = fileAt(pathOf(b));
+      return !!at && at !== rel && (!b.name || units.get(at)!.bindings.has(b.name) || units.get(at)!.stars.length > 0 || defines(at, b.name));
+    };
+    const all = importsOf.get(top) ?? [];
+    const own = all.filter((x) => x.rel === `${base}.py` || x.rel.startsWith(`${base}/`));
+    // 안에서는 상대 import 만 쓰고 만들어지는 파일만 자기 이름으로 가져오는 package 는, 밖에서 그 하위 모듈을 가져다 쓰는지 본다
+    const generated = () => units.has(`${base}/__init__.py`) && own.every((x) => !fileAt(pathOf(x.b)))
+      && all.some((x) => (x.b.module.includes('.') || isModule(x.b)) && inside(x.rel, x.b));
+    const outside = own.length > 0 && !own.some((x) => inside(x.rel, x.b)) && !generated();
     shadowed.set(base, outside);
     return outside;
   };
@@ -352,9 +378,10 @@ function modules(units: Map<string, FileUnit>): Modules {
       const all = [...roots, ...ROOTS];
       const isPackage = (d: string) => !!d && units.has(`${d}/__init__.py`);
       const top = path.split('/')[0];
-      found = [...all.filter((d) => !isPackage(d)), ...roots.filter(isPackage)]
-        .filter((d) => !shadows(d, top))
-        .map((r) => fileAt(r ? `${r}/${path}` : path)).find((f) => f && f !== from);
+      for (const d of [...all.filter((r) => !isPackage(r)), ...roots.filter(isPackage)]) {
+        const at = fileAt(d ? `${d}/${path}` : path);
+        if (at && at !== from && !shadows(d, top)) { found = at; break; }
+      }
       if (!found && path.includes('/')) {
         const all = byTail.get(path) ?? [];
         if (all.length === 1 && !shadows(all[0].slice(0, -tailLength(all[0], path)).replace(/\/$/, ''), top)) found = all[0];

@@ -240,6 +240,17 @@ class C { void M(C c, ServiceCollection s, IServiceCollection i) { c.ToJson(); }
     expect(await run(files, 's:a.cs#C.O')).toEqual(['a.cs#E.AddApp']);
   });
 
+  it('확장 메서드는 namespace 가 다른 같은 이름의 class 에 잇지 않는다', async () => {
+    const { graph } = await inline({
+      'a.cs': 'namespace A { public class Base {} }',
+      'b.cs': 'namespace B { public class Base {} public static class E { public static void Ext(this Base b) {} } }',
+      'k.cs': 'using A;\nnamespace C { class K : Base {} }',
+      'l.cs': 'using B;\nnamespace C { class L : Base {} class U { void M(K k) { k.Ext(); } void N(L l) { l.Ext(); } } }',
+    });
+    expect(callsOf(graph, 's:l.cs#C.U.M')).toEqual([]);
+    expect(callsOf(graph, 's:l.cs#C.U.N')).toEqual(['s:b.cs#B.E.Ext']);
+  });
+
   it('LINQ 로 꺼낸 원소 · 제네릭 반환 · 넘긴 메서드', async () => {
     const files = { 'a.cs': `class Foo { public void Bar() {} } class Zed { public void Bar() {} }
 class Repo { public T Get<T>() { return default; } }
@@ -255,6 +266,53 @@ class C {
     for (const m of ['A', 'B', 'D']) expect(await run(files, `s:a.cs#C.${m}`)).toEqual(['a.cs#Foo.Bar']);
     expect(await run(files, 's:a.cs#C.E')).toEqual(['a.cs#Foo.Bar', 'a.cs#Repo.Get']);
     expect(await run(files, 's:a.cs#C.F')).toEqual(['a.cs#C.OnClick']);
+  });
+});
+
+describe('Python 연결 규칙', () => {
+  const pkg = { 'mypkg/__init__.py': '', 'mypkg/core.py': 'def run(): pass', 'tests/t.py': 'from mypkg.core import run\ndef test(): run()' };
+  const linked = async (files: Record<string, string>) => callsOf((await inline(files)).graph, 's:tests/t.py#test');
+
+  it('만들어지는 파일(_version · pb2) import 가 빠져 있어도 package 는 repo 안의 것이다', async () => {
+    const want = ['s:mypkg/core.py#run'];
+    expect(await linked({ ...pkg, 'mypkg/cli.py': 'from mypkg.core import run\nfrom mypkg._version import version' })).toEqual(want);
+    // 안에서는 상대 import 만 쓰는 package
+    expect(await linked({ ...pkg, 'mypkg/__init__.py': 'from mypkg._version import version', 'mypkg/cli.py': 'from .core import run' })).toEqual(want);
+  });
+
+  it('외부 패키지를 감싼 같은 이름의 파일은 그 패키지로 잇지 않는다', async () => {
+    const { graph } = await inline({ 'core/redis.py': 'from redis import Redis\ndef connect(): return Redis()', 'core/use.py': 'import redis\ndef go(): redis.connect()' });
+    expect(callsOf(graph, 's:core/use.py#go')).toEqual([]);
+  });
+
+  it('함수 안에서 가져온 이름을 넘기거나 decorator · 타입 · 부모로 써도 잇는다', async () => {
+    const { graph } = await inline({
+      'a.py': 'def run(): pass\nclass Foo:\n    def go(self): pass',
+      'm.py': `import threading
+def passes():
+    from a import run
+    threading.Thread(target=run)
+def decorates():
+    from a import run
+    @run
+    def q(): pass
+def hints():
+    from a import Foo
+    v: Foo = mk()
+    v.go()
+def inner():
+    from a import Foo
+    def k(f: Foo): f.go()
+def base():
+    import a
+    class B(a.Foo):
+        def h(self):
+            self.go()
+            a.run()
+`,
+    });
+    for (const [from, to] of [['passes', 'run'], ['decorates', 'run'], ['hints', 'Foo.go'], ['inner', 'Foo.go']]) expect(callsOf(graph, `s:m.py#${from}`)).toEqual([`s:a.py#${to}`]);
+    expect(callsOf(graph, graph.nodes.find((n) => n.name === 'h')!.id)).toEqual(['s:a.py#Foo.go', 's:a.py#run']);
   });
 });
 
