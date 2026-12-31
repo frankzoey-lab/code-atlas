@@ -465,6 +465,8 @@ function modules(units: Map<string, FileUnit>): Modules {
       const at = locate(rel, b.module);
       if (!b.name) return at ? { file: at } : undefined;
       if (at) return member(at, b.name, seen);
+      // from datetime import datetime 의 datetime 은 표준 모듈 안의 이름이다 (repo 의 datetime/datetime.py 가 아니다)
+      if (STDLIB.has(b.module)) return undefined;
       // from package import module (package 에 __init__.py 가 없을 때)
       const sub = locate(rel, /^\.+$/.test(b.module) ? `${b.module}${b.name}` : `${b.module}.${b.name}`);
       return sub ? { file: sub } : undefined;

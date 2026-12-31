@@ -326,6 +326,8 @@ describe('Python 연결 규칙', () => {
     const nested = await inline({ 'app/__init__.py': '', 'app/statistics/__init__.py': '', 'app/statistics/core.py': core, 'app/main.py': run, 'tests/t.py': run });
     expect(callsOf(nested.graph, 's:app/main.py#go')).toEqual(['s:app/statistics/core.py#run']);
     expect(callsOf(nested.graph, 's:tests/t.py#go')).toEqual(['s:app/statistics/core.py#run']);
+    const named = await inline({ 'ui/datetime/datetime.py': 'def now(): pass', 'svc/job.py': 'from datetime import datetime\ndef go(): datetime.now()' });
+    expect(callsOf(named.graph, 's:svc/job.py#go')).toEqual([]);
     // package 가 아닌 폴더는 거기서 실행하면 옆 파일이 먼저다. 상대 import 는 언제나 옆 폴더다
     const script = await inline({ 'app/queue/__init__.py': queue, 'app/worker.py': worker });
     expect(callsOf(script.graph, 's:app/worker.py#go')).toEqual(['s:app/queue/__init__.py#Queue']);
