@@ -309,6 +309,19 @@ describe('Python 연결 규칙', () => {
       'app/main.py': 'from logging import config, getLogger\ndef go():\n    config.dictConfig({})\n    getLogger()',
     });
     expect(callsOf(graph, 's:app/main.py#go')).toEqual([]);
+
+    const queue = 'class Queue:\n    def put(self): pass';
+    const worker = 'from queue import Queue\ndef go(): Queue()';
+    // 안에서 `import logging` 만 쓰는 폴더, package 안의 옆 폴더
+    const plain = await inline({ 'app/logging/__init__.py': 'import logging\ndef getLogger(): return logging.getLogger()', 'app/main.py': 'from logging import getLogger\ndef go(): getLogger()' });
+    expect(callsOf(plain.graph, 's:app/main.py#go')).toEqual([]);
+    const inPackage = await inline({ 'app/__init__.py': '', 'app/queue/__init__.py': queue, 'app/worker.py': worker });
+    expect(callsOf(inPackage.graph, 's:app/worker.py#go')).toEqual([]);
+    // package 가 아닌 폴더는 거기서 실행하면 옆 파일이 먼저다. 상대 import 는 언제나 옆 폴더다
+    const script = await inline({ 'app/queue/__init__.py': queue, 'app/worker.py': worker });
+    expect(callsOf(script.graph, 's:app/worker.py#go')).toEqual(['s:app/queue/__init__.py#Queue']);
+    const relative = await inline({ 'app/__init__.py': '', 'app/queue/__init__.py': queue, 'app/worker.py': worker.replace('from queue', 'from .queue') });
+    expect(callsOf(relative.graph, 's:app/worker.py#go')).toEqual(['s:app/queue/__init__.py#Queue']);
   });
 
   it('함수 안에서 만든 class 도 바깥 변수의 타입을 안다', async () => {

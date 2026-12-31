@@ -2169,7 +2169,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
   // 함수를 하나씩 늘어놓지 않고 폴더 · 파일 · class 를 상자 하나로 올려, 부르는 쪽이 위에 오게 층으로 그린다
   const ovBox = document.getElementById('overview');
   const OV = { scope: null, sel: null, mode: 'map', allEdges: false, open: new Set(), more: new Set() };
-  const OV_MAX = 14, OV_FEW = 6, OV_W = 196, OV_H = 58, OV_GAP = 22, OV_ROW = 74;
+  const OV_MAX = 14, OV_FEW = 6, OV_ENTRIES = 3, OV_W = 196, OV_H = 58, OV_GAP = 22, OV_ROW = 74;
   const FN_KINDS = new Set(['function', 'component', 'hook', 'method']);
   const OV_OPENABLE = new Set(['repo', 'dir', 'file', 'class']);
   const ovRoots = G.nodes.filter((n) => !n.parent && n.kind !== 'interface' && n.kind !== 'external').map((n) => n.id);
@@ -2239,8 +2239,6 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
   const ovHas = (id) => { const s = ovStats(id); return s.fns > 0 || s.top || nodes.get(id).kind === 'class'; };
   /** 펼칠지 정할 때 세는 상자. 최상위에서 부르기만 하는 파일은 세지 않는다 */
   const ovBody = (id) => ovStats(id).fns > 0 || nodes.get(id).kind === 'class';
-  /** 자리를 다툴 때 앞서는 상자. 최상위에서 부르기만 하는 파일 중 진입 파일(server.ts)은 앞서고 테스트는 뒤로 간다 */
-  const ovReal = (id) => ovBody(id) || ovStats(id).entry;
   /** 지금 범위를 상자들로 나눈다. 상자가 너무 적거나 하나에 절반 가까이 몰려 있으면 그 폴더를 한 단계 더 펼친다 */
   function ovUnits(scope) {
     const kidsIn = (id) => (children.get(id) || []).filter((c) => !ovTwinHidden(c));
@@ -2300,10 +2298,14 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     for (const e of edges.values()) if (OV.allEdges || solid(e)) { e.a.out += e.n; e.b.in += e.n; }
     const weight = (u) => (u.in + u.out) * 2 + Math.sqrt(u.fn ? nodes.get(u.id).lines || 1 : ovStats(u.id).fns) + (nodes.get(u.id).name === 'main' ? 1e6 : 0);
     const all = [...units.values()].sort((x, y) => weight(y) - weight(x));
-    const real = (u) => u.fn || ovReal(u.id);
-    const first = (list) => [...list.filter(real), ...list.filter((u) => !real(u))].slice(0, OV_MAX);
-    // 테스트가 부르는 것뿐이면 연결이 없는 폴더와 같이 모두 보인다
-    const linked = [...edges.values()].some((e) => (OV.allEdges || solid(e)) && real(e.a) && real(e.b));
+    const body = (u) => u.fn || ovBody(u.id);
+    // 최상위에서 부르기만 하는 파일 중 연결이 많은 진입 파일(server.ts) 몇 개만 함수가 있는 상자와 자리를 다툰다. 예제 · 스크립트가 많아도 소스를 밀어내지 않게
+    const entries = all.filter((u) => !body(u) && ovStats(u.id).entry);
+    const lead = new Set(entries.slice(0, OV_ENTRIES));
+    const tier = (u) => (body(u) || lead.has(u) ? 0 : ovStats(u.id).entry ? 1 : 2);
+    const first = (list) => [0, 1, 2].flatMap((t) => list.filter((u) => tier(u) === t)).slice(0, OV_MAX);
+    // 진입 파일 · 테스트가 부르는 것뿐이면 연결이 없는 폴더와 같이 모두 보인다
+    const linked = [...edges.values()].some((e) => (OV.allEdges || solid(e)) && body(e.a) && body(e.b));
     const shown = first(linked ? all.filter((u) => u.in + u.out) : all);
     const rest = all.filter((u) => !shown.includes(u));
     const list = [...edges.values()].filter((e) => shown.includes(e.a) && shown.includes(e.b)).sort((x, y) => y.n - x.n);

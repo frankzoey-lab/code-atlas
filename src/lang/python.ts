@@ -386,7 +386,11 @@ function modules(units: Map<string, FileUnit>): Modules {
       const sub = b.name ? fileAt(`${path}/${b.name}`) : undefined;
       const at = fileAt(path);
       if (sub) { if (sub === rel) missing = true; else inside = true; continue; }
-      if (!b.name) { if (at === rel) missing = true; continue; }
+      if (!b.name) {
+        // 표준 라이브러리와 이름이 같은 폴더 안의 `import logging` 은 표준 모듈을 부른 것이다
+        if (at === rel || (STDLIB.has(top) && (!at || at === init))) missing = true;
+        continue;
+      }
       if (at && at !== rel && (units.get(at)!.bindings.has(b.name) || units.get(at)!.stars.length || defines(at, b.name))) inside = true;
       // 빌드할 때 만들어지는 파일이 빠진 것은 외부라는 근거가 아니다
       else if (at) missing ||= !GENERATED.test(b.name);
@@ -417,11 +421,13 @@ function modules(units: Map<string, FileUnit>): Modules {
       const all = [...roots, ...ROOTS];
       const isPackage = (d: string) => !!d && units.has(`${d}/__init__.py`);
       const top = path.split('/')[0];
-      for (const d of [...all.filter((r) => !isPackage(r)), ...roots.filter(isPackage)]) {
+      // 표준 라이브러리와 이름이 같으면 package 안의 옆 파일(app/queue)이나 멀리 있는 폴더가 아니라 표준 모듈이다
+      const std = STDLIB.has(top);
+      for (const d of [...all.filter((r) => !isPackage(r)), ...(std ? [] : roots.filter(isPackage))]) {
         const at = fileAt(d ? `${d}/${path}` : path);
         if (at && at !== from && !shadows(d, top)) { found = at; break; }
       }
-      if (!found && path.includes('/')) {
+      if (!found && !std && path.includes('/')) {
         const all = byTail.get(path) ?? [];
         if (all.length === 1 && !shadows(all[0].slice(0, -tailLength(all[0], path)).replace(/\/$/, ''), top)) found = all[0];
       }
