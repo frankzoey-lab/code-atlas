@@ -279,6 +279,9 @@ describe('Python 연결 규칙', () => {
     // 안에서는 상대 import 만 쓰는 package
     expect(await linked({ ...pkg, 'mypkg/__init__.py': 'from mypkg._version import version', 'mypkg/cli.py': 'from .core import run' })).toEqual(want);
     expect(await linked({ ...pkg, 'mypkg/v.py': 'from mypkg import _version' })).toEqual(want);
+    for (const line of ['from mypkg.proto import foo_pb2', 'from mypkg.vendor import six', 'from mypkg._vendor.six import moves', 'from mypkg.speedups import fast']) {
+      expect(await linked({ ...pkg, 'mypkg/cli.py': 'from .core import run', 'mypkg/g.py': line, 'other/x.py': 'def run(): pass' })).toEqual(want);
+    }
     const { 'mypkg/__init__.py': _, ...namespace } = pkg;
     expect(await linked({ ...namespace, 'mypkg/v.py': 'from mypkg._version import version' })).toEqual(want);
   });
@@ -293,6 +296,28 @@ describe('Python 연결 규칙', () => {
       { 'core/redis/__init__.py': own, 'core/redis/client.py': 'from redis.asyncio import Redis' },
     ];
     for (const files of wrapped) expect(callsOf((await inline({ ...files, ...use })).graph, 's:core/use.py#go')).toEqual([]);
+  });
+
+  it('함수 안에서 만든 class 도 바깥 변수의 타입을 안다', async () => {
+    const { graph } = await inline({ 'a.py': `import redis
+class Repo:
+    def save(self): pass
+class Other:
+    def save(self): pass
+class Bus:
+    def publish(self): pass
+def serve(db: Repo):
+    repo = Repo()
+    client = redis.Redis()
+    class H:
+        def get(self): repo.save()
+        def post(self): db.save()
+        def send(self): client.publish()
+` });
+    const from = (name: string) => callsOf(graph, graph.nodes.find((n) => n.name === name)!.id);
+    expect(from('get')).toEqual(['s:a.py#Repo.save']);
+    expect(from('post')).toEqual(['s:a.py#Repo.save']);
+    expect(from('send')).toEqual([]);
   });
 
   it('함수 안에서 만든 class 는 바깥 함수의 self 를 자기 것으로 보지 않는다', async () => {

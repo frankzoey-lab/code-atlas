@@ -302,8 +302,8 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
   return unit;
 }
 
-/** repo 에 올리지 않고 빌드할 때 만드는 모듈 이름 (_version · C 확장 _C · protobuf) */
-const GENERATED = /^_(?!_)|^version$|_pb2(_grpc)?$/;
+/** repo 에 없거나 읽지 않는 것이 보통인 모듈 이름 (빌드할 때 만드는 _version · C 확장 _C · protobuf, 받아 온 vendor) */
+const GENERATED = /^_(?!_)|^version$|_pb2(_grpc)?$|^(vendor|third_party)$/;
 
 /** 이 폴더들은 import 경로의 시작점으로 흔히 쓴다 */
 const ROOTS = ['', 'src', 'lib', 'app', 'python'];
@@ -343,19 +343,27 @@ function modules(units: Map<string, FileUnit>): Modules {
     const base = dir ? `${dir}/${top}` : top;
     const known = shadowed.get(base);
     if (known !== undefined) return known;
-    let missing = false, inside = false;
+    const init = fileAt(base);
+    // missing: 자기 안에 없는 이름, absent: 자기 안에 없는 모듈, used: 밖에서 하위 모듈의 것을 가져다 쓴다
+    let missing = false, absent = false, inside = false, used = false;
     for (const { rel, b } of importsOf.get(top) ?? []) {
-      if (rel !== `${base}.py` && !rel.startsWith(`${base}/`)) continue;
       const path = `${dir ? `${dir}/` : ''}${b.module.replace(/\./g, '/')}`;
+      if (rel !== `${base}.py` && !rel.startsWith(`${base}/`)) {
+        const at = !used && b.name && b.module.includes('.') ? fileAt(path) : undefined;
+        if (at && at !== init && defines(at, b.name!)) used = true;
+        continue;
+      }
       const sub = b.name ? fileAt(`${path}/${b.name}`) : undefined;
       const at = fileAt(path);
       if (sub) { if (sub === rel) missing = true; else inside = true; continue; }
       if (!b.name) { if (at === rel) missing = true; continue; }
       if (at && at !== rel && (units.get(at)!.bindings.has(b.name) || units.get(at)!.stars.length || defines(at, b.name))) inside = true;
       // 빌드할 때 만들어지는 파일이 빠진 것은 외부라는 근거가 아니다
-      else if (!GENERATED.test(at ? b.name : b.module.split('.').at(-1)!)) missing = true;
+      else if (at) missing ||= !GENERATED.test(b.name);
+      else if (![...b.module.split('.').slice(1), b.name].some((x) => GENERATED.test(x))) absent = true;
     }
-    const outside = missing && !inside;
+    // 모듈이 없는 것은 C 확장(.pyx)일 수도 있어, 밖에서 이 package 의 것을 쓰고 있으면 repo 것으로 본다
+    const outside = !inside && (missing || (absent && !(init && used)));
     shadowed.set(base, outside);
     return outside;
   };

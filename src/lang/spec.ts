@@ -132,6 +132,19 @@ export interface FileUnit {
   broken: boolean;
 }
 
+/** self · super 에서 나온 값인지 */
+function usesSelf(expr: Expr | undefined): boolean {
+  const todo = [expr], seen = new Set<Expr>();
+  for (let cur = todo.pop(); todo.length || cur; cur = todo.pop()) {
+    if (!cur || seen.has(cur)) continue;
+    seen.add(cur);
+    if (cur.k === 'self' || cur.k === 'super') return true;
+    if (cur.k === 'call') todo.push(cur.call.on, cur.fallback);
+    else if (cur.k === 'member' || cur.k === 'item' || cur.k === 'deref') todo.push(cur.of);
+  }
+  return false;
+}
+
 /** 지역 변수. 안쪽 블록은 바깥을 가리고, 블록이 끝나면 바깥 값으로 돌아간다 */
 export class Locals {
   private readonly own = new Map<string, Expr | undefined>();
@@ -145,10 +158,10 @@ export class Locals {
   set(name: string, value: Expr | undefined) {
     this.own.set(name, value);
   }
-  /** 함수 안에서 만든 class 에 넘길 사본. 바깥의 self 등은 안쪽 class 기준으로 풀리면 안 되므로 가져온 이름만 남긴다 */
+  /** 함수 안에서 만든 class 에 넘길 사본. 바깥의 self 에서 나온 값은 안쪽 class 기준으로 풀리면 안 되므로 모르는 값으로 둔다 */
   forClass(): Locals {
     const out = new Locals(this.outer?.forClass());
-    for (const [name, value] of this.own) out.set(name, value?.k === 'name' ? value : undefined);
+    for (const [name, value] of this.own) out.set(name, usesSelf(value) ? undefined : value);
     return out;
   }
 }

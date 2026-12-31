@@ -1633,7 +1633,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     if (!QUIET.on || FX.level !== 'fn' || isNoise(nodes.get(FX.focus))) return '';
     // 연결이 모두 숨겨진 생성자는 ids 에 없으므로 class · 파일은 안의 함수를 모두 본다
     const own = new Set(['file', 'class'].includes(nodes.get(FX.focus).kind) ? [FX.focus, ...descendantsOf(FX.focus)] : ids);
-    const n = G.edges.filter((e) => (e.kind !== 'import' || FX.imports) && ((own.has(e.source) && isNoise(nodes.get(e.target))) || (own.has(e.target) && isNoise(nodes.get(e.source))))).length;
+    const n = G.edges.filter((e) => (e.kind !== 'import' || FX.imports) && (own.has(e.source) || own.has(e.target)) && (isNoise(nodes.get(e.source)) || isNoise(nodes.get(e.target)))).length;
     return n ? `<p class="path">${esc(T('ov.quietLinks', { n }))}</p>` : '';
   }
 
@@ -2228,21 +2228,23 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     const key = `${QUIET.on}|${id}`;
     if (ovStatsMemo.has(key)) return ovStatsMemo.get(key);
     const n = nodes.get(id);
-    const out = { fns: FN_KINDS.has(n.kind) && !(QUIET.on && isNoise(n)) ? 1 : 0, lines: FN_KINDS.has(n.kind) ? n.lines || 0 : 0 };
-    for (const c of children.get(id) || []) { const s = ovStats(c); out.fns += s.fns; out.lines += s.lines; }
+    const out = { fns: FN_KINDS.has(n.kind) && !(QUIET.on && isNoise(n)) ? 1 : 0, lines: FN_KINDS.has(n.kind) ? n.lines || 0 : 0, top: n.kind === 'file' && ovOut.has(id) };
+    for (const c of children.get(id) || []) { const s = ovStats(c); out.fns += s.fns; out.lines += s.lines; out.top ||= s.top; }
     ovStatsMemo.set(key, out);
     return out;
   }
 
+  /** 상자로 보일 것이 있는지: 함수 · class · 최상위에서 부르기만 하는 파일(테스트 · 스크립트) */
+  const ovHas = (id) => { const s = ovStats(id); return s.fns > 0 || s.top || nodes.get(id).kind === 'class'; };
   /** 지금 범위를 상자들로 나눈다. 상자가 너무 적거나 하나에 절반 가까이 몰려 있으면 그 폴더를 한 단계 더 펼친다 */
   function ovUnits(scope) {
     const kidsIn = (id) => (children.get(id) || []).filter((c) => !ovTwinHidden(c));
-    let ids = (scope ? kidsIn(scope) : ovRoots.filter((c) => !ovTwinHidden(c))).filter((id) => ovStats(id).fns || nodes.get(id).kind === 'class');
+    let ids = (scope ? kidsIn(scope) : ovRoots.filter((c) => !ovTwinHidden(c))).filter(ovHas);
     const total = ids.reduce((s, id) => s + ovStats(id).fns, 0);
     const files = scope && nodes.get(scope).kind === 'file' ? [scope] : [];
     for (;;) {
       const next = ids.filter((id) => ['repo', 'dir'].includes(nodes.get(id).kind) || (ids.length === 1 && nodes.get(id).kind === 'file'))
-        .map((id) => ({ id, kids: kidsIn(id).filter((c) => ovStats(c).fns || nodes.get(c).kind === 'class') }))
+        .map((id) => ({ id, kids: kidsIn(id).filter(ovHas) }))
         .filter((x) => x.kids.length && ids.length - 1 + x.kids.length <= 40)
         .sort((a, b) => ovStats(b.id).fns - ovStats(a.id).fns)[0];
       if (!next || (ids.length >= OV_FEW && ovStats(next.id).fns < total * 0.4)) break;
@@ -2361,6 +2363,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     if (u.top) return ovName(u.id);
     if (u.fn) return [n.lines ? T('ov.lines', { n: n.lines.toLocaleString() }) : '', u.ids.length > 1 ? T('ov.same', { n: u.ids.length }) : ''].filter(Boolean).join(' · ') || KIND[n.kind];
     const s = ovStats(u.id);
+    if (!s.fns && s.top) return T('ov.top');
     const twins = ovTwins.get(u.id)?.length;
     return [T('ov.fns', { n: s.fns.toLocaleString() }), twins ? T('ov.twins', { n: twins }) : s.lines ? T('ov.lines', { n: s.lines.toLocaleString() }) : ''].filter(Boolean).join(' · ');
   };
@@ -2625,7 +2628,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       const q = input.value.trim().toLowerCase();
       list.hidden = q.length < 2;
       if (list.hidden) return;
-      const hits = G.nodes.filter((n) => (OV_OPENABLE.has(n.kind) || FN_KINDS.has(n.kind)) && n.name.toLowerCase().includes(q) && (n.kind === 'class' || ovStats(n.id).fns) && !ovHidden(n.id))
+      const hits = G.nodes.filter((n) => (OV_OPENABLE.has(n.kind) || FN_KINDS.has(n.kind)) && n.name.toLowerCase().includes(q) && ovHas(n.id) && !ovHidden(n.id))
         .sort((a, b) => a.name.length - b.name.length).slice(0, 40);
       list.innerHTML = hits.map((n) => `<button data-ov-go="${esc(n.id)}"><b>${esc(n.name)}</b><small>${esc(`${KIND[n.kind]} · ${n.path}`)}</small></button>`).join('') || `<p class="empty">${esc(T('ov.noHit'))}</p>`;
     };
