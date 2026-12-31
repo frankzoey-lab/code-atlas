@@ -321,6 +321,12 @@ const STDLIB = new Set((
   + 'asynchat asyncore cgi cgitb crypt distutils imp nntplib pipes smtpd telnetlib uu xdrlib'
 ).split(' '));
 
+/** 그중 하위 모듈이 있는 것. 나머지는 파일 하나라 `statistics.service` 처럼 하위 모듈을 가져오면 표준 모듈일 수 없다 */
+const STD_PACKAGES = new Set((
+  'asyncio collections compression concurrent ctypes curses dbm distutils email encodings ensurepip html http idlelib importlib json logging ' +
+  'multiprocessing os pathlib pydoc_data re sqlite3 string sysconfig tkinter tomllib turtledemo unittest urllib venv wsgiref xml xmlrpc zipfile zoneinfo'
+).split(' '));
+
 /** 이 폴더들은 import 경로의 시작점으로 흔히 쓴다 */
 const ROOTS = ['', 'src', 'lib', 'app', 'python'];
 
@@ -418,18 +424,20 @@ function modules(units: Map<string, FileUnit>): Modules {
       const roots: string[] = [];
       for (let dir = posix.dirname(from); dir !== '.'; dir = posix.dirname(dir)) roots.push(dir);
       // package(__init__.py 가 있는 폴더) 안의 옆 파일은 그 폴더에서 실행할 때만 닿으므로 뒤로 미룬다
-      const all = [...roots, ...ROOTS];
       const isPackage = (d: string) => !!d && units.has(`${d}/__init__.py`);
       const top = path.split('/')[0];
       // 표준 라이브러리와 이름이 같으면 package 안의 옆 파일(app/queue)이나 멀리 있는 폴더가 아니라 표준 모듈이다
-      const std = STDLIB.has(top);
+      const sub = path.includes('/');
+      const std = STDLIB.has(top) && (!sub || STD_PACKAGES.has(top));
+      const outside = (d: string) => (std || !STDLIB.has(top)) && shadows(d, top);
+      const all = [...roots, ...(std ? [''] : ROOTS)];
       for (const d of [...all.filter((r) => !isPackage(r)), ...(std ? [] : roots.filter(isPackage))]) {
         const at = fileAt(d ? `${d}/${path}` : path);
-        if (at && at !== from && !shadows(d, top)) { found = at; break; }
+        if (at && at !== from && !outside(d)) { found = at; break; }
       }
-      if (!found && !std && path.includes('/')) {
+      if (!found && !std && sub) {
         const all = byTail.get(path) ?? [];
-        if (all.length === 1 && !shadows(all[0].slice(0, -tailLength(all[0], path)).replace(/\/$/, ''), top)) found = all[0];
+        if (all.length === 1 && !outside(all[0].slice(0, -tailLength(all[0], path)).replace(/\/$/, ''))) found = all[0];
       }
     }
     cache.set(key, found);

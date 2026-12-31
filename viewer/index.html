@@ -2296,7 +2296,8 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     // 이름만 보고 이은 연결이 몇 건뿐이면 우연히 이름이 같은 것일 수 있어 구조로 치지 않는다
     const solid = (e) => e.sure || e.n >= 10;
     for (const e of edges.values()) if (OV.allEdges || solid(e)) { e.a.out += e.n; e.b.in += e.n; }
-    const weight = (u) => (u.in + u.out) * 2 + Math.sqrt(u.fn ? nodes.get(u.id).lines || 1 : ovStats(u.id).fns) + (nodes.get(u.id).name === 'main' ? 1e6 : 0);
+    // 연결이 있는 상자가 연결 없이 함수만 많은 상자보다 앞선다
+    const weight = (u) => (u.in + u.out ? 1e4 : 0) + (u.in + u.out) * 2 + Math.sqrt(u.fn ? nodes.get(u.id).lines || 1 : ovStats(u.id).fns) + (nodes.get(u.id).name === 'main' ? 1e6 : 0);
     const all = [...units.values()].sort((x, y) => weight(y) - weight(x));
     const body = (u) => u.fn || ovBody(u.id);
     // 최상위에서 부르기만 하는 파일 중 연결이 많은 진입 파일(server.ts) 몇 개만 함수가 있는 상자와 자리를 다툰다. 예제 · 스크립트가 많아도 소스를 밀어내지 않게

@@ -317,6 +317,15 @@ describe('Python 연결 규칙', () => {
     expect(callsOf(plain.graph, 's:app/main.py#go')).toEqual([]);
     const inPackage = await inline({ 'app/__init__.py': '', 'app/queue/__init__.py': queue, 'app/worker.py': worker });
     expect(callsOf(inPackage.graph, 's:app/worker.py#go')).toEqual([]);
+    // 부르는 파일의 위쪽 폴더가 아닌 src · lib · app
+    const far = await inline({ 'src/queue/__init__.py': queue, 'services/api/worker.py': worker });
+    expect(callsOf(far.graph, 's:services/api/worker.py#go')).toEqual([]);
+    // 파일 하나짜리 표준 모듈(statistics)에는 하위 모듈이 없으므로 repo 의 것이다
+    const run = 'from statistics.core import run\ndef go(): run()';
+    const core = 'import statistics\ndef run(): pass';
+    const nested = await inline({ 'app/__init__.py': '', 'app/statistics/__init__.py': '', 'app/statistics/core.py': core, 'app/main.py': run, 'tests/t.py': run });
+    expect(callsOf(nested.graph, 's:app/main.py#go')).toEqual(['s:app/statistics/core.py#run']);
+    expect(callsOf(nested.graph, 's:tests/t.py#go')).toEqual(['s:app/statistics/core.py#run']);
     // package 가 아닌 폴더는 거기서 실행하면 옆 파일이 먼저다. 상대 import 는 언제나 옆 폴더다
     const script = await inline({ 'app/queue/__init__.py': queue, 'app/worker.py': worker });
     expect(callsOf(script.graph, 's:app/worker.py#go')).toEqual(['s:app/queue/__init__.py#Queue']);
