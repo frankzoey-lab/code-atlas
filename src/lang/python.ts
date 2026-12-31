@@ -147,7 +147,7 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
     if (ctx.fn) ctx.locals!.set(label, { k: 'name', name });
     unit.classes.push(cls);
     if (args) for (const a of kids(args)) walk(a, ctx);
-    if (body) for (const c of kids(body)) walk(c, { scope: [...ctx.scope, cls.name], cls, locals: ctx.locals });
+    if (body) for (const c of kids(body)) walk(c, { scope: [...ctx.scope, cls.name], cls, locals: ctx.locals?.forClass() });
   }
 
   function addFunction(node: SyntaxNode, ctx: Ctx, decorators: string[]) {
@@ -302,6 +302,9 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
   return unit;
 }
 
+/** repo 에 올리지 않고 빌드할 때 만드는 모듈 이름 (_version · C 확장 _C · protobuf) */
+const GENERATED = /^_(?!_)|^version$|_pb2(_grpc)?$/;
+
 /** 이 폴더들은 import 경로의 시작점으로 흔히 쓴다 */
 const ROOTS = ['', 'src', 'lib', 'app', 'python'];
 
@@ -334,27 +337,25 @@ function modules(units: Map<string, FileUnit>): Modules {
   const shadowed = new Map<string, boolean>();
   /**
    * dir 의 top(redis.py · redis/)이 같은 이름의 외부 패키지를 감싼 것인지. 자기 안에서 `from redis import Redis` 처럼
-   * 자기 이름을 가져오는데 하나도 자기 안에 없으면, 이 repo 에서 redis 는 외부 패키지다.
-   * 일부만 없으면 만들어지는 파일(_version.py · *_pb2.py)이 빠진 것뿐이다
+   * 자기 이름으로 가져오는데 하나도 자기 안에 없으면, 이 repo 에서 redis 는 외부 패키지다
    */
   const shadows = (dir: string, top: string): boolean => {
     const base = dir ? `${dir}/${top}` : top;
     const known = shadowed.get(base);
     if (known !== undefined) return known;
-    const root = dir ? `${dir}/` : '';
-    const pathOf = (b: Binding) => `${root}${b.module.replace(/\./g, '/')}`;
-    const isModule = (b: Binding) => !!b.name && !!fileAt(`${pathOf(b)}/${b.name}`);
-    const inside = (rel: string, b: Binding) => {
-      if (isModule(b)) return true;
-      const at = fileAt(pathOf(b));
-      return !!at && at !== rel && (!b.name || units.get(at)!.bindings.has(b.name) || units.get(at)!.stars.length > 0 || defines(at, b.name));
-    };
-    const all = importsOf.get(top) ?? [];
-    const own = all.filter((x) => x.rel === `${base}.py` || x.rel.startsWith(`${base}/`));
-    // 안에서는 상대 import 만 쓰고 만들어지는 파일만 자기 이름으로 가져오는 package 는, 밖에서 그 하위 모듈을 가져다 쓰는지 본다
-    const generated = () => units.has(`${base}/__init__.py`) && own.every((x) => !fileAt(pathOf(x.b)))
-      && all.some((x) => (x.b.module.includes('.') || isModule(x.b)) && inside(x.rel, x.b));
-    const outside = own.length > 0 && !own.some((x) => inside(x.rel, x.b)) && !generated();
+    let missing = false, inside = false;
+    for (const { rel, b } of importsOf.get(top) ?? []) {
+      if (rel !== `${base}.py` && !rel.startsWith(`${base}/`)) continue;
+      const path = `${dir ? `${dir}/` : ''}${b.module.replace(/\./g, '/')}`;
+      const sub = b.name ? fileAt(`${path}/${b.name}`) : undefined;
+      const at = fileAt(path);
+      if (sub) { if (sub === rel) missing = true; else inside = true; continue; }
+      if (!b.name) { if (at === rel) missing = true; continue; }
+      if (at && at !== rel && (units.get(at)!.bindings.has(b.name) || units.get(at)!.stars.length || defines(at, b.name))) inside = true;
+      // 빌드할 때 만들어지는 파일이 빠진 것은 외부라는 근거가 아니다
+      else if (!GENERATED.test(at ? b.name : b.module.split('.').at(-1)!)) missing = true;
+    }
+    const outside = missing && !inside;
     shadowed.set(base, outside);
     return outside;
   };

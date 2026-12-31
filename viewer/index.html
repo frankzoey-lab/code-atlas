@@ -441,7 +441,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       'ov.links': '{n} function-to-function links', 'ov.enter': 'Look inside', 'ov.toFocus': 'Open in Focus', 'ov.keyFns': 'Most connected functions (times called)',
       'ov.rest': '{n} more, less connected', 'ov.others': '{n} more', 'ov.none': 'No functions here.', 'ov.hiddenEdges': '{n} weak links are hidden.', 'ov.showAll': 'Show all', 'ov.quietLinks': '{n} links of hidden functions (short constructors and the like) are left out.', 'ov.top': 'Top-level code',
       'ov.help': 'Callers are on top, what they use is below. A thicker line means more links between functions. Click a box to see what it touches; use › or double-click to look inside.',
-      'ov.helpFlow': 'Starts from functions nothing else calls (or one of a group that only call each other) and follows their calls in source order. The number is how many functions are reached from there.',
+      'ov.helpFlow': 'Starts from functions no visible function calls (or one of a group that only call each other) and follows their calls in source order. The number is how many functions are reached from there.',
       'ov.flowHint': '{n} starting points. Open a step to see what it calls, in source order.', 'ov.noFlow': 'No starting point with further calls here.', 'ov.small': '+{n} small calls', 'ov.loop': 'calls back', 'ov.reach': 'Functions reached from here',
       view: 'View', 'tab.focus': 'Focus', 'tab.map': 'Full map', 'tab.analysis': 'Analysis',
       'an.searchPh': 'Function or file name', 'an.kinds': 'Show', 'an.dups': 'Duplicate functions', 'an.calls': 'Call cycles (mutual recursion)', 'an.imports': 'Import cycles', 'an.minSim': 'Minimum similarity', 'an.jevOnly': 'Only those Jev judged the same', 'an.features': 'Features with results (number of results; an item shows if any of its members is on)', 'an.identical': 'Identical structure · {n} functions', 'an.similar': 'Similar {pct}%', 'an.tokens': '{n} tokens', 'an.jevSame': 'Jev: same job {c}', 'an.jevDiff': 'Jev: different {c}', 'an.callCycle': 'Call cycle · {n} functions', 'an.importCycle': 'Import cycle · {n} files', 'an.more': '+{n} more in this cycle', 'an.none': 'Nothing matches the filters.', 'an.shown': '{n} of {total} shown', 'an.goFocus': 'Show in focus view', 'an.members': 'All members', 'an.jevFirstTwo': '(first two)', 'an.jevUnsure': 'Jev: unsure ({answer} {c})', 'an.answerSame': 'same', 'an.answerDiff': 'different', search: 'Search',
@@ -482,7 +482,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       'ov.links': '함수 사이 연결 {n}', 'ov.enter': '안으로 들어가기', 'ov.toFocus': '포커스로 보기', 'ov.keyFns': '연결이 많은 함수 (불린 곳 수)',
       'ov.rest': '연결이 적은 {n}개', 'ov.others': '그 밖 {n}개', 'ov.none': '여기에는 함수가 없습니다.', 'ov.hiddenEdges': '약한 연결 {n}개를 숨겼습니다.', 'ov.showAll': '모두 보기', 'ov.quietLinks': '숨긴 함수(짧은 생성자 등)의 연결 {n}개는 빠져 있습니다.', 'ov.top': '최상위 코드',
       'ov.help': '위가 부르는 쪽, 아래가 불리는 쪽입니다. 선이 굵을수록 함수 사이 연결이 많습니다. 상자를 누르면 이어진 것만 밝아지고, › 나 더블클릭으로 안으로 들어갑니다.',
-      'ov.helpFlow': '아무도 부르지 않는 함수(서로만 부르는 묶음은 그중 하나)에서 시작해, 부르는 함수를 코드에 나오는 순서로 따라갑니다. 숫자는 거기서 닿는 함수 수입니다.',
+      'ov.helpFlow': '화면에 보이는 함수 중 아무도 부르지 않는 함수(서로만 부르는 묶음은 그중 하나)에서 시작해, 부르는 함수를 코드에 나오는 순서로 따라갑니다. 숫자는 거기서 닿는 함수 수입니다.',
       'ov.flowHint': '시작점 {n}개. 펼치면 부르는 함수가 코드에 나오는 순서로 나옵니다.', 'ov.noFlow': '여기에는 다른 함수를 부르는 시작점이 없습니다.', 'ov.small': '작은 호출 {n}개', 'ov.loop': '되돌아감', 'ov.reach': '여기서 닿는 함수 수',
       view: '보기', 'tab.focus': '포커스', 'tab.map': '전체 지도', 'tab.analysis': '분석',
       'an.searchPh': '함수 · 파일 이름', 'an.kinds': '보기', 'an.dups': '중복 함수', 'an.calls': '호출 순환 (상호 재귀)', 'an.imports': 'import 순환', 'an.minSim': '최소 유사도', 'an.jevOnly': 'Jev 가 같다고 본 것만', 'an.features': '결과가 있는 기능 (옆 숫자는 결과 수, 묶음 안 하나라도 켜진 기능이면 보임)', 'an.identical': '구조가 똑같음 · 함수 {n}개', 'an.similar': '비슷함 {pct}%', 'an.tokens': '토큰 {n}', 'an.jevSame': 'Jev: 같은 일 {c}', 'an.jevDiff': 'Jev: 다름 {c}', 'an.callCycle': '호출 순환 · 함수 {n}개', 'an.importCycle': 'import 순환 · 파일 {n}개', 'an.more': '이 순환에 {n}개 더', 'an.none': '필터에 맞는 것이 없습니다.', 'an.shown': '{total}개 중 {n}개', 'an.goFocus': '포커스로 보기', 'an.members': '전체 목록', 'an.jevFirstTwo': '(앞의 두 함수)', 'an.jevUnsure': 'Jev: 애매 ({answer} {c})', 'an.answerSame': '같음', 'an.answerDiff': '다름', search: '찾기',
@@ -1631,7 +1631,8 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
   /** 숨긴 함수 때문에 빠진 관계 수 */
   function fxQuietNote(ids) {
     if (!QUIET.on || FX.level !== 'fn' || isNoise(nodes.get(FX.focus))) return '';
-    const own = new Set(ids);
+    // 연결이 모두 숨겨진 생성자는 ids 에 없으므로 class · 파일은 안의 함수를 모두 본다
+    const own = new Set(['file', 'class'].includes(nodes.get(FX.focus).kind) ? [FX.focus, ...descendantsOf(FX.focus)] : ids);
     const n = G.edges.filter((e) => (e.kind !== 'import' || FX.imports) && ((own.has(e.source) && isNoise(nodes.get(e.target))) || (own.has(e.target) && isNoise(nodes.get(e.source))))).length;
     return n ? `<p class="path">${esc(T('ov.quietLinks', { n }))}</p>` : '';
   }
@@ -2212,10 +2213,12 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       if (bySig.has(sig)) { ovTwins.get(bySig.get(sig)).push(n.id); ovTwinOf.set(n.id, bySig.get(sig)); } else { bySig.set(sig, n.id); ovTwins.set(n.id, []); }
     }
   }
-  /** 대표가 같은 범위 안에 보일 때만 나머지를 숨긴다. 나머지만 있는 폴더에 들어가면 그 파일이 보여야 한다 */
+  /** 지금 범위 안에 있는 것 중 첫 파일만 보인다. 대표가 없는 폴더에 들어가면 나머지 중 하나가 보여야 한다 */
   const ovTwinHidden = (id) => {
     const rep = ovTwinOf.get(id);
-    return !!rep && (!OV.scope || (ancestors(rep).includes(OV.scope) && !ancestors(OV.scope).includes(id)));
+    if (!rep || (OV.scope && ancestors(OV.scope).includes(id))) return false;
+    const first = [rep, ...ovTwins.get(rep)].find((x) => !OV.scope || ancestors(x).includes(OV.scope));
+    return !!first && first !== id;
   };
   const ovHidden = (id) => ancestors(id).some(ovTwinHidden);
 
@@ -2236,12 +2239,14 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     const kidsIn = (id) => (children.get(id) || []).filter((c) => !ovTwinHidden(c));
     let ids = (scope ? kidsIn(scope) : ovRoots.filter((c) => !ovTwinHidden(c))).filter((id) => ovStats(id).fns || nodes.get(id).kind === 'class');
     const total = ids.reduce((s, id) => s + ovStats(id).fns, 0);
+    const files = scope && nodes.get(scope).kind === 'file' ? [scope] : [];
     for (;;) {
       const next = ids.filter((id) => ['repo', 'dir'].includes(nodes.get(id).kind) || (ids.length === 1 && nodes.get(id).kind === 'file'))
         .map((id) => ({ id, kids: kidsIn(id).filter((c) => ovStats(c).fns || nodes.get(c).kind === 'class') }))
         .filter((x) => x.kids.length && ids.length - 1 + x.kids.length <= 40)
         .sort((a, b) => ovStats(b.id).fns - ovStats(a.id).fns)[0];
       if (!next || (ids.length >= OV_FEW && ovStats(next.id).fns < total * 0.4)) break;
+      if (nodes.get(next.id).kind === 'file') files.push(next.id);
       ids = ids.flatMap((id) => (id === next.id ? next.kids : [id]));
     }
     const units = new Map(), at = new Map();
@@ -2261,13 +2266,13 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
       return undefined;
     };
     // 파일 안을 볼 때 최상위 코드의 호출은 파일 자신이 부른다
-    const top = scope && nodes.get(scope).kind === 'file' && ovOut.has(scope) ? { id: scope, ids: [scope], fn: false, top: true } : undefined;
-    if (top) units.set(scope, top);
+    const tops = new Map(files.filter((id) => ovOut.has(id)).map((id) => [id, { id, ids: [id], fn: false, top: true }]));
+    for (const [id, u] of tops) units.set(id, u);
     const edges = new Map();
     let quiet = 0;
     for (const u of units.values()) Object.assign(u, { in: 0, out: 0, outside: 0 });
     for (const l of ovLinks) {
-      const a = l.s === scope ? top : unitOf(l.s), b = unitOf(l.t);
+      const a = tops.get(l.s) || unitOf(l.s), b = unitOf(l.t);
       if (QUIET.on && (isNoise(nodes.get(l.t)) || isNoise(nodes.get(l.s)))) {
         const inside = (id) => !ovHidden(id) && (!scope || ancestors(id).includes(scope));
         if ((!a || a !== b) && inside(l.s) && inside(l.t)) quiet++;
@@ -2437,13 +2442,13 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     return (children.get(id) || []).filter((c) => { const x = nodes.get(c); return x.kind === 'method' && (x.name === name || CTOR.test(x.name)); });
   };
   const ovStepsMemo = new Map();
-  /** 이 함수가 부르는 것. class 는 생성자가 부르는 것까지, 숨긴 함수는 건너뛰고 그 함수가 부르는 것으로 잇는다 */
+  /** 이 함수가 부르는 것. class 는 (생성자가 여럿이면 어느 것인지 모르므로 추정) 생성자가 부르는 것까지, 숨긴 함수는 건너뛰고 그 함수가 부르는 것으로 잇는다 */
   function ovSteps(id) {
     const key = `${QUIET.on}|${id}`;
     if (ovStepsMemo.has(key)) return ovStepsMemo.get(key);
     const steps = [], passed = new Set([id]);
     const follow = (from, guess) => {
-      const ctors = nodes.get(from).kind === 'class' ? ovCtors(from).map((t) => ({ s: from, t, n: 1, guess: false })) : [];
+      const ctors = nodes.get(from).kind === 'class' ? ovCtors(from).map((t, _, all) => ({ s: from, t, n: 1, guess: all.length > 1 })) : [];
       for (const l of [...(ovOut.get(from) || []), ...ctors]) {
         if (!QUIET.on || !isNoise(nodes.get(l.t))) steps.push(guess && !l.guess ? { ...l, guess } : l);
         else if (!passed.has(l.t)) { passed.add(l.t); follow(l.t, guess || l.guess); }
@@ -2472,12 +2477,15 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     const all = G.nodes.filter((n) => (FN_KINDS.has(n.kind) || n.kind === 'class') && !(QUIET.on && isNoise(n)) && ovInScope(n.id) && ovSteps(n.id).some((l) => l.t !== n.id));
     const called = new Set();
     for (const n of all) for (const l of ovSteps(n.id)) if (l.t !== n.id) called.add(l.t);
+    // super().__init__() 처럼 생성자로 바로 이어진 class 도 불린 것이다
+    const made = all.filter((n) => n.kind === 'class' && ovCtors(n.id).some((c) => (ovIn.get(c) || []).some((l) => nodes.get(l.s).parent !== n.id && nodes.get(l.s).kind !== 'file' && ovInScope(l.s))));
+    for (const n of made) called.add(n.id);
     const seen = new Set();
     const mark = (id) => { const from = new Set([id]); for (const x of from) if (!seen.has(x)) { seen.add(x); for (const l of ovSteps(x)) from.add(l.t); } };
     const first = all.filter((n) => !called.has(n.id));
     for (const n of first) mark(n.id);
     const left = all.filter((n) => !seen.has(n.id)).sort((a, b) => ovReach(b.id) - ovReach(a.id));
-    for (const n of left) if (!seen.has(n.id)) { first.push(n); mark(n.id); }
+    for (const n of left) if (!seen.has(n.id) && (!made.includes(n) || ovSteps(n.id).some((l) => !seen.has(l.t)))) { first.push(n); mark(n.id); }
     return first.map((n) => ({ id: n.id, reach: ovReach(n.id), main: n.name === 'main' ? 20 : 1 }))
       .sort((a, b) => b.reach * b.main - a.reach * a.main);
   }

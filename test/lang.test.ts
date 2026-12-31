@@ -278,11 +278,42 @@ describe('Python 연결 규칙', () => {
     expect(await linked({ ...pkg, 'mypkg/cli.py': 'from mypkg.core import run\nfrom mypkg._version import version' })).toEqual(want);
     // 안에서는 상대 import 만 쓰는 package
     expect(await linked({ ...pkg, 'mypkg/__init__.py': 'from mypkg._version import version', 'mypkg/cli.py': 'from .core import run' })).toEqual(want);
+    expect(await linked({ ...pkg, 'mypkg/v.py': 'from mypkg import _version' })).toEqual(want);
+    const { 'mypkg/__init__.py': _, ...namespace } = pkg;
+    expect(await linked({ ...namespace, 'mypkg/v.py': 'from mypkg._version import version' })).toEqual(want);
   });
 
   it('외부 패키지를 감싼 같은 이름의 파일은 그 패키지로 잇지 않는다', async () => {
     const { graph } = await inline({ 'core/redis.py': 'from redis import Redis\ndef connect(): return Redis()', 'core/use.py': 'import redis\ndef go(): redis.connect()' });
     expect(callsOf(graph, 's:core/use.py#go')).toEqual([]);
+    const use = { 'core/use.py': 'import redis\ndef go(): redis.connect()' }, own = 'def connect(): pass';
+    const wrapped: Record<string, string>[] = [
+      { 'core/redis/__init__.py': `from redis import Redis\n${own}`, 'core/redis/asyncio.py': 'from redis import asyncio as aioredis' },
+      { 'core/redis/__init__.py': own, 'core/redis/client.py': 'from redis import Redis', 'core/redis/lock.py': 'import redis.client' },
+      { 'core/redis/__init__.py': own, 'core/redis/client.py': 'from redis.asyncio import Redis' },
+    ];
+    for (const files of wrapped) expect(callsOf((await inline({ ...files, ...use })).graph, 's:core/use.py#go')).toEqual([]);
+  });
+
+  it('함수 안에서 만든 class 는 바깥 함수의 self 를 자기 것으로 보지 않는다', async () => {
+    const { graph } = await inline({ 'a.py': `class Server:
+    def start(self):
+        outer = self
+        class Handler(Base):
+            def do_GET(h):
+                outer.process()
+                outer.only()
+            def process(h): pass
+    @classmethod
+    def make(cls):
+        class Inner:
+            def go(self): cls()
+    def process(self): pass
+    def only(self): pass
+` });
+    const from = (name: string) => callsOf(graph, graph.nodes.find((n) => n.name === name)!.id);
+    expect(from('do_GET')).toEqual(['s:a.py#Server.only ?']);
+    expect(from('go')).toEqual([]);
   });
 
   it('함수 안에서 가져온 이름을 넘기거나 decorator · 타입 · 부모로 써도 잇는다', async () => {

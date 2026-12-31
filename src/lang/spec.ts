@@ -145,6 +145,12 @@ export class Locals {
   set(name: string, value: Expr | undefined) {
     this.own.set(name, value);
   }
+  /** 함수 안에서 만든 class 에 넘길 사본. 바깥의 self 등은 안쪽 class 기준으로 풀리면 안 되므로 가져온 이름만 남긴다 */
+  forClass(): Locals {
+    const out = new Locals(this.outer?.forClass());
+    for (const [name, value] of this.own) out.set(name, value?.k === 'name' ? value : undefined);
+    return out;
+  }
 }
 
 /** 이항식(`a + b + …`)의 항들. 왼쪽으로 깊게 중첩돼 재귀로 돌면 stack 이 넘친다 */
