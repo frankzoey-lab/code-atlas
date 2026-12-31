@@ -1,6 +1,7 @@
 import { CallExpression, Node, SourceFile, SyntaxKind, ts } from 'ts-morph';
 import { AtlasNode, NodeKind } from '../graph.js';
 import { t } from '../i18n.js';
+import { addClassType, addFunctionRefs, collectTypes, newTypeIndex, TypeIndex } from './types.js';
 
 export interface SymbolIndex {
   nodes: Map<string, AtlasNode>;
@@ -17,13 +18,15 @@ export interface SymbolIndex {
   files: Map<string, string>;
   /** 함수 · 메서드 심볼 id → 본문을 가진 노드 (분석: 중복 함수 지문) */
   bodies: Map<string, Node>;
+  /** 타입 선언과 사용처 (Types 탭) */
+  types: TypeIndex;
 }
 
 export const fileId = (rel: string) => `f:${rel}`;
 export const dirId = (rel: string) => `d:${rel}`;
 
 export function newSymbolIndex(): SymbolIndex {
-  return { nodes: new Map(), ownerOf: new Map(), aliasOf: new Map(), pending: [], files: new Map(), bodies: new Map() };
+  return { nodes: new Map(), ownerOf: new Map(), aliasOf: new Map(), pending: [], files: new Map(), bodies: new Map(), types: newTypeIndex() };
 }
 
 /** 파일 최상위 함수 · 화살표 함수 · 컴포넌트 · 훅 · 클래스 · 메서드 · default export 를 모은다 */
@@ -59,10 +62,19 @@ export function collectSymbols(
     index.ownerOf.set(decl.compilerNode, id);
     return id;
   };
+  /** 본문이 있는 함수 · 메서드: 분석용 본문과 signature 를 함께 남긴다 */
+  const addFn = (id: string, body: Node) => {
+    index.bodies.set(id, body);
+    const node = index.nodes.get(id)!;
+    const signature = signatureOf(body);
+    if (signature) node.signature = signature;
+    node.lines = body.getEndLineNumber() - body.getStartLineNumber() + 1;
+    addFunctionRefs(body, id, node.kind === 'component', index.types);
+  };
 
   for (const fn of file.getFunctions()) {
     const name = fn.getName() ?? 'default';
-    index.bodies.set(add(fn, name, classify(name, fn, isJsxFile), fn.isExported()), fn);
+    addFn(add(fn, name, classify(name, fn, isJsxFile), fn.isExported()), fn);
   }
 
   for (const statement of file.getVariableStatements()) {
@@ -82,19 +94,24 @@ export function collectSymbols(
         continue;
       }
       const name = decl.getName();
-      index.bodies.set(add(decl, name, classify(name, body, isJsxFile), statement.isExported(), undefined, statement), body);
+      const id = add(decl, name, classify(name, body, isJsxFile), statement.isExported(), undefined, statement);
+      addFn(id, body);
+      // const Card: FC<CardProps> = … — 변수에 적은 함수 타입
+      const typeNode = decl.getTypeNode();
+      if (typeNode) index.types.refs.push({ by: id, role: index.nodes.get(id)!.kind === 'component' ? 'props' : 'param', node: typeNode });
     }
   }
 
   for (const cls of file.getClasses()) {
     const name = cls.getName() ?? 'default';
     const classId = add(cls, name, 'class', cls.isExported());
+    addClassType(cls, rel, feature, classId, index.types, docOf);
     for (const method of cls.getMethods()) {
-      index.bodies.set(add(method, method.getName(), 'method', cls.isExported(), classId), method);
+      addFn(add(method, method.getName(), 'method', cls.isExported(), classId), method);
     }
     for (const prop of cls.getProperties()) {
       const body = functionLikeOf(prop.getInitializer());
-      if (body) index.bodies.set(add(prop, prop.getName(), 'method', cls.isExported(), classId), body);
+      if (body) addFn(add(prop, prop.getName(), 'method', cls.isExported(), classId), body);
     }
   }
 
@@ -106,12 +123,14 @@ export function collectSymbols(
     if (body) {
       // export default memo(function Button() {}) 처럼 이름이 있으면 그 이름, 없으면 파일 이름
       const name = (Node.isFunctionExpression(body) && body.getName()) || defaultName(rel);
-      index.bodies.set(add(assignment, name, classify(name, body, isJsxFile), true), body);
+      addFn(add(assignment, name, classify(name, body, isJsxFile), true), body);
       continue;
     }
     const target = innerIdentifier(expr);
     if (target) index.pending.push(() => aliasTo(assignment, target, index));
   }
+
+  collectTypes(file, rel, feature, index.types, docOf);
 }
 
 /** 이름 없는 default export 의 표시 이름: 파일 이름 (index 면 폴더 이름) */
@@ -301,10 +320,21 @@ export function resolvePending(index: SymbolIndex, maxPasses = 5): void {
 }
 
 const DOC_MAX = 400;
+const SIGNATURE_MAX = 160;
+
+/** `<T>(a: T, b?: number): Promise<User>` — 타입 매개변수 · 매개변수와 직접 적은 반환 타입만 (추론한 타입은 느리고 길어서 쓰지 않는다) */
+function signatureOf(fn: Node): string | undefined {
+  if (!Node.isFunctionLikeDeclaration(fn)) return undefined;
+  const types = fn.getTypeParameters().map((p) => p.getText()).join(', ');
+  const params = fn.getParameters().map((p) => p.getText()).join(', ');
+  const ret = fn.getReturnTypeNode()?.getText();
+  const text = `${types ? `<${types}>` : ''}(${params})${ret ? `: ${ret}` : ''}`.replace(/\s+/g, ' ');
+  return text.length > SIGNATURE_MAX ? `${text.slice(0, SIGNATURE_MAX)}…` : text;
+}
 
 const DIRECTIVE = /^\/\/\s*(eslint|@ts-|prettier-ignore|istanbul|tslint|#region|#endregion|biome-ignore)|^\/\/\//;
 /** 주석이 이런 말로 시작할 때만 라이선스로 본다 (본문에 copyright 가 나오는 정상 설명은 남긴다) */
-const LICENSE = /^\s*(\/\*+!?|\/\/)\s*(\*\s*)?(@license|copyright|\(c\)|©|SPDX-License-Identifier)/i;
+export const LICENSE = /^\s*(\/\*+!?|\/\/)\s*(\*\s*)?(@license|copyright|\(c\)|©|SPDX-License-Identifier)/i;
 
 /**
  * 선언 바로 위의 설명 주석. JSDoc 블록이 있으면 마지막 것을, 없으면 선언에 붙어 있는 연속된 `//` 줄만 쓴다.
@@ -329,9 +359,12 @@ function docOf(node: Node): string | undefined {
   for (let i = usable.length - 1; i >= 0 && usable[i].getText().startsWith('//'); i--) lineRun.unshift(usable[i]);
   const picked = jsdoc ? [jsdoc] : lineRun;
   if (!picked.length) return undefined;
-  const text = picked
-    .map((r) => r.getText())
-    .join('\n')
+  return cleanComment(picked.map((r) => r.getText()).join('\n'));
+}
+
+/** 주석 기호를 뗀 글. 비면 undefined */
+export function cleanComment(raw: string): string | undefined {
+  const text = raw
     .split('\n')
     .map((line) => line.replace(/^\s*(\/\*\*?|\*\/|\*|\/\/)\s?/, '').replace(/\*\/\s*$/, '').trimEnd())
     .filter((line, i, all) => line || (i > 0 && all[i - 1]))

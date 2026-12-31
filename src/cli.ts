@@ -3,11 +3,13 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { findTypeDuplicates } from './analyze/typeDups.js';
 import { classifyGraph, ClassifyStats } from './classify/jev.js';
 import { loadConfig, ResolvedConfig } from './config.js';
 import { finishAnalysis, FunctionPrint } from './analyze/index.js';
 import { verifyDuplicates } from './analyze/verify.js';
 import { extractRepo } from './extract/index.js';
+import { LanguageStats, prepareLanguages } from './lang/index.js';
 import { ensureRepo } from './fetch-repo.js';
 import { findTsconfig } from './extract/project.js';
 import { AtlasGraph } from './graph.js';
@@ -118,10 +120,11 @@ async function reportAnalysis(graph: AtlasGraph, prints: FunctionPrint[], config
   if (!jev.verify || !a.duplicates.length) return;
   const started = Date.now();
   try {
-    // workspace 에서 repo 마다 다르면 모델은 첫 repo, 개수는 가장 큰 값
+    // workspace 에서 repo 마다 다르면 모델은 첫 repo, 개수는 가장 큰 값, 신뢰도 기준은 가장 엄격한(큰) 값
     const model = configs[0].classify.model;
     const limit = Math.max(...configs.map((c) => c.analysis.verifyLimit));
-    const stats = await verifyDuplicates(a, prints, new Map(graph.nodes.map((n) => [n.id, n])), model, limit, {
+    const minConfidence = Math.max(...configs.map((c) => c.classify.minConfidence));
+    const stats = await verifyDuplicates(a, prints, new Map(graph.nodes.map((n) => [n.id, n])), model, limit, minConfidence, {
       repo: '', cacheDir: join(dirname(out), '.atlas-cache'), log: (line) => console.error(line),
     });
     console.error(t('cli.verifySummary', { ...stats, secs: secs(started) }));
@@ -141,10 +144,12 @@ async function buildRepo(repo: string, out: string): Promise<AtlasGraph> {
   const started = Date.now();
   const config = loadConfig(values.config);
   blockDrafts([[values.config, config]]);
+  await prepareLanguages(repo, config);
   const found = extractRepo({ repo, config, scope: normalizeScope(values.scope), externals: values.externals, analysis: !values['no-analysis'] });
   const graph = found.graph;
   if (found.analysis) {
     graph.analysis = finishAnalysis([found.analysis], graph.edges, new Map(graph.nodes.map((n) => [n.id, n])), config.analysis);
+    if (graph.types) graph.types.duplicates = findTypeDuplicates(graph.types.decls, config.analysis.minSimilarity);
   }
   const { files, symbols, edges } = graph.meta;
   if (graph.meta.scope && files === 0) console.error(t('cli.scopeEmpty', { scope: graph.meta.scope }));
@@ -153,8 +158,18 @@ async function buildRepo(repo: string, out: string): Promise<AtlasGraph> {
   else if (!graph.meta.scope) reportFeatures(graph, config, repo);
   await classify(graph, config, repo, out);
   console.error(t('cli.extracted', { files, symbols, edges, secs: secs(started) }));
+  reportLanguages(found);
   await reportAnalysis(graph, found.analysis?.prints ?? [], [config], out);
   return graph;
+}
+
+/** 구문만 보고 이은 언어는 얼마나 이었는지 함께 알린다 */
+function reportLanguages({ languages, unreadable }: { languages: LanguageStats[]; unreadable: string[] }, suffix = '') {
+  if (unreadable.length) console.error(t('cli.warning', { text: t('warn.unreadable', { dirs: unreadable.join(', ') }) }));
+  for (const { skipped, ...s } of languages) {
+    console.error(t('cli.language', { ...s, label: `${s.label}${suffix}` }));
+    if (skipped.length) console.error(t('cli.warning', { text: t('warn.skippedFiles', { files: skipped.join(', ') }) }));
+  }
 }
 
 async function buildWorkspace(file: string, out: string): Promise<AtlasGraph> {
@@ -170,6 +185,7 @@ async function buildWorkspace(file: string, out: string): Promise<AtlasGraph> {
       repo.path = ensureRepo(repo.source.git, repo.source.branch, (line) => console.error(line));
     }
   }
+  for (const repo of ws.repos) await prepareLanguages(repo.path, configs.get(repo.name)!);
   const repos = extractWorkspace(ws, configs, !values['no-analysis']);
   for (const r of repos) {
     if (!r.graph.meta.files) console.error(t('cli.warning', { text: t('warn.noFiles', { repo: r.name, tsconfig: r.config.explicitTsconfig ? r.config.tsconfig : findTsconfig(r.path) ?? '-' }) }));
@@ -186,7 +202,12 @@ async function buildWorkspace(file: string, out: string): Promise<AtlasGraph> {
       ifaces: ifaces.length, unmatched: unmatched.length, secs: secs(started),
     }),
   );
+  for (const r of repos) reportLanguages(r, ` (${r.name})`);
   for (const n of unmatched) console.error(t('cli.unmatched', { name: n.name, note: (n.notes ?? []).map((m) => tm(m)).join(' · ') }));
+  const contracts = graph.types?.contracts ?? [];
+  if (contracts.length) {
+    console.error(t('cli.contracts', { checked: contracts.length, mismatched: contracts.filter((c) => c.missing.length || c.extra.length || c.array).length }));
+  }
   await reportAnalysis(graph, prints, repos.length ? repos.map((r) => r.config) : [loadConfig()], out);
   return graph;
 }

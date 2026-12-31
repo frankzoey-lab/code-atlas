@@ -1,4 +1,5 @@
 import { basename, resolve } from 'node:path';
+import { findTypeDuplicates } from '../analyze/typeDups.js';
 import { ResolvedConfig } from '../config.js';
 import { AtlasEdge, AtlasGraph, AtlasNode, EdgeKind, Feature } from '../graph.js';
 import { analyzeRepo, finishAnalysis, RepoAnalysis } from '../analyze/index.js';
@@ -6,6 +7,8 @@ import { collectInterfaces, RepoInterfaces } from '../interface/collect.js';
 import { collectEdges } from './calls.js';
 import { findTsconfig, loadProject, relPathOf } from './project.js';
 import { collectSymbols, dirId, fileId, newSymbolIndex, resolvePending } from './symbols.js';
+import { resolveTypes } from './types.js';
+import { extractLanguages, LanguageStats } from '../lang/index.js';
 
 export interface ExtractOptions {
   repo: string;
@@ -26,6 +29,7 @@ export function extract(options: ExtractOptions): AtlasGraph {
   const { graph, analysis } = extractRepo(options);
   if (analysis) {
     graph.analysis = finishAnalysis([analysis], graph.edges, new Map(graph.nodes.map((n) => [n.id, n])), options.config.analysis);
+    if (graph.types) graph.types.duplicates = findTypeDuplicates(graph.types.decls, options.config.analysis.minSimilarity);
   }
   return graph;
 }
@@ -34,11 +38,16 @@ export function extractRepo({ repo, config, scope, externals, interfaceBase, ana
   graph: AtlasGraph;
   interfaces?: RepoInterfaces;
   analysis?: RepoAnalysis;
+  /** TypeScript 말고 읽은 언어별 결과 */
+  languages: LanguageStats[];
+  /** 권한이 없어 읽지 못한 폴더 */
+  unreadable: string[];
 } {
   // 설정에 적지 않았으면 tsconfig.json → tsconfig.app.json … 순으로 찾는다
-  const project = loadProject(repo, config.explicitTsconfig ? config.tsconfig : findTsconfig(repo) ?? config.tsconfig);
-  const files = project
-    .getSourceFiles()
+  const sources = config.usesLanguage('typescript')
+    ? loadProject(repo, config.explicitTsconfig ? config.tsconfig : findTsconfig(repo) ?? config.tsconfig).getSourceFiles()
+    : [];
+  const files = sources
     .map((sf) => ({ sf, rel: relPathOf(repo, sf) }))
     .filter(({ rel }) => !rel.startsWith('..') && !config.isExcluded(rel));
 
@@ -83,14 +92,19 @@ export function extractRepo({ repo, config, scope, externals, interfaceBase, ana
 
   for (const { sf, rel } of files) collectEdges(sf, rel, { index, external }, sink);
 
+  let types = resolveTypes(index.types);
+
   const interfaces = interfaceBase ? collectInterfaces(files, index, interfaceBase) : undefined;
 
-  let edges = dropImportsCoveredByCalls([...counts.values()], all);
+  const other = extractLanguages(repo, config, analysis);
+  for (const node of other.nodes) all.set(node.id, node.kind === 'file' ? { ...node, parent: parentDir(node.path) } : node);
+
+  let edges = [...dropImportsCoveredByCalls([...counts.values()], all), ...other.edges];
   // 함수 본문은 ts-morph 프로젝트가 살아 있는 여기서만 읽을 수 있다
-  let found = analysis ? analyzeRepo(files, index, all, edges, config.analysis) : undefined;
+  let found = analysis ? analyzeRepo(files, index, all, edges, config.analysis, other) : undefined;
 
   // 디렉터리 노드
-  for (const { rel } of files) {
+  for (const { path: rel } of [...all.values()].filter((n) => n.kind === 'file')) {
     for (let dir = parentDirPath(rel); dir; dir = parentDirPath(dir)) {
       const id = dirId(dir);
       if (all.has(id)) break;
@@ -120,6 +134,18 @@ export function extractRepo({ repo, config, scope, externals, interfaceBase, ana
       }
     }
     nodes = nodes.filter((n) => keep.has(n.id));
+    // scope 안 타입과, scope 안(경계 노드 제외) 노드가 쓰는 타입만 남긴다
+    const inScopeIds = new Set(nodes.filter((n) => !n.boundary).map((n) => n.id));
+    const used = new Set(types.uses.filter((u) => inScopeIds.has(u.by)).map((u) => u.type));
+    const kept = new Set(types.decls.filter((d) => d.path === scope || d.path.startsWith(`${scope}/`) || used.has(d.id)).map((d) => d.id));
+    types = {
+      decls: types.decls.filter((d) => kept.has(d.id)).map((d) => ({
+        ...d,
+        ...(d.extends ? { extends: d.extends.filter((b) => kept.has(b)) } : {}),
+        ...(d.from ? { from: d.from.filter((b) => kept.has(b)) } : {}),
+      })),
+      uses: types.uses.filter((u) => kept.has(u.type) && (keep.has(u.by) || kept.has(u.by))),
+    };
     if (found) {
       // scope 안(경계 노드 제외)에 걸친 결과만 남긴다
       const inside = new Set(nodes.filter((n) => !n.boundary).map((n) => n.id));
@@ -149,10 +175,11 @@ export function extractRepo({ repo, config, scope, externals, interfaceBase, ana
     },
     features,
     ...(config.groups.length ? { groups: config.groups } : {}),
+    ...(types.decls.length ? { types } : {}),
     nodes,
     edges,
   };
-  return { graph, interfaces, analysis: found };
+  return { graph, interfaces, analysis: found, languages: other.stats, unreadable: other.unreadable };
 }
 
 /** 같은 파일 안 어딘가에서 이미 호출 · 렌더하는 대상이면 import 간선은 중복이라 뺀다 */

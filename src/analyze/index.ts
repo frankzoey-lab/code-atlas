@@ -66,8 +66,10 @@ export function analyzeRepo(
   nodes: Map<string, AtlasNode>,
   edges: AtlasEdge[],
   settings: AnalysisSettings,
+  /** 다른 언어에서 모은 지문 · 파일 import */
+  other: { prints: FunctionPrint[]; imports: [string, string][] },
 ): RepoAnalysis {
-  const prints: FunctionPrint[] = [];
+  const prints: FunctionPrint[] = [...other.prints];
   for (const [id, body] of index.bodies) {
     if (!CALLABLE.has(nodes.get(id)?.kind ?? '')) continue;
     const p = fingerprint(id, body, settings.minTokens);
@@ -75,9 +77,10 @@ export function analyzeRepo(
   }
   const callable = (id: string) => CALLABLE.has(nodes.get(id)?.kind ?? '');
   const calls = edges
-    .filter((e) => (e.kind === 'call' || e.kind === 'render') && callable(e.source) && callable(e.target))
+    // 이름만 보고 이은 호출로 순환을 만들지 않는다
+    .filter((e) => !e.guesses && (e.kind === 'call' || e.kind === 'render') && callable(e.source) && callable(e.target))
     .map((e): [string, string] => [e.source, e.target]);
-  return { prints, callCycles: findCycles(calls), importCycles: findCycles(importEdges(files, index)) };
+  return { prints, callCycles: findCycles(calls), importCycles: findCycles([...importEdges(files, index), ...other.imports]) };
 }
 
 /** 지문을 모두 합쳐 중복 쌍을 찾고 순환과 묶는다. skip: 비교하지 않을 쌍 */

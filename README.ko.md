@@ -2,12 +2,17 @@
 
 [English](README.md)
 
-TypeScript · JavaScript 저장소의 파일, 함수, 호출 관계를 HTML 지도 한 장으로 그립니다. 프론트엔드와 백엔드 사이의 HTTP · Socket.io 인터페이스까지 이어서 보여 줍니다.
+TypeScript · JavaScript, C · C++, Python, C# 저장소의 파일, 함수, 호출 관계를 HTML 지도 한 장으로 그립니다. TypeScript 프론트엔드와 백엔드 사이의 HTTP · Socket.io 인터페이스까지 이어서 보여 줍니다.
 
+- **개요**(첫 화면): 폴더 · 파일 · class 를 상자로 올려 부르는 쪽이 위에 오게 층으로 그립니다. 선이 굵을수록 연결이 많습니다. 상자를 누르면 이어진 것만 밝아지고, 안으로 들어가면 다음 단계가 나옵니다. **실행 흐름**으로 바꾸면 `main` · 화면 · 처리 함수에서 시작해 부르는 함수를 코드 순서로 읽을 수 있습니다.
 - **포커스 보기**: 파일이나 함수 하나를 고르면 그것을 부르는 쪽(왼쪽)과 그것이 부르는 쪽(오른쪽)을 1 · 2단계까지 보여 줍니다. repo 를 건너 이어집니다(`useSendMessage → POST /messages → MessagesController.create`).
 - **전체 지도**: 폴더 · 파일 · 함수를 상자로 묶어 기능별 색으로 그립니다.
-- **인터페이스**: 프론트엔드의 `axios` · `fetch` 호출을 NestJS 라우트와, Socket.io 보내기를 받는 곳과 잇고, 짝이 없는 것을 따로 모읍니다.
-- **분석**: 구조가 같은(또는 기준 이상 비슷한) 함수를 나란히, 호출 순환(상호 재귀)과 import 순환을 기능별로 걸러 보여 줍니다. 원하면 Jev 로 확인합니다.
+- **인터페이스**: 프론트엔드의 `axios` · `fetch` 호출을 NestJS 라우트와, Socket.io 보내기를 받는 곳과 잇고, 짝이 없는 것을 따로 모읍니다. 정적으로 하나로 정하지 못해 추정한 연결(삼항식 URL 의 한 갈래, `||` 의 왼쪽, 접두로 맞춘 라우트 등)은 점선과 이유로 표시합니다.
+- **분석**: 구조가 같은(또는 기준 이상 비슷한) 함수를 나란히, 호출 순환(상호 재귀)과 import 순환을 기능별로 걸러 보여 줍니다. 원하면 Jev 로 확인합니다. 고른 함수의 옆 패널에도 signature 와 그 함수가 든 중복 · 순환이 나옵니다.
+- **타입**: interface · type alias · enum · 필드만 가진 class(DTO)를 필드, 가져온 타입, 쓰는 곳(매개변수 · 반환 · props · 필드 · 본문)과 함께 보여 줍니다. 이름 · 필드 · 종류 · 기능으로 거르거나, 아무도 안 쓰는 타입만 볼 수 있습니다.
+  중복 보기는 필드가 같거나 거의 같은 타입을 repo 를 넘어 묶고, 필드를 하나씩 대조해 보여 줍니다.
+  대조 보기(workspace)는 맞춘 HTTP 호출마다 보내는 body · query 를 `@Body()` · `@Query()` DTO 와, 기대하는 응답을 처리 함수의 반환 타입과 비교합니다. 한쪽만 배열인 응답과, DTO 는 필수인데 호출 쪽 타입은 선택(`?`)인 필드도 알려 줍니다.
+  반환 타입은 적힌 그대로 비교합니다. interceptor 가 모든 응답을 감싸면(`{ data: … }` 등) 호출 쪽 캐스트가 이미 벗긴 것(`res.data.data as T`)이어야 맞습니다.
 - **에디터로 열기**(VS Code, Cursor, WebStorm, IntelliJ, Zed), 주석 툴팁, 영어 · 한국어, 라이트 · 다크.
 
 모두 로컬에서 돌아가고 코드를 어디에도 올리지 않습니다(직접 켜는 [Jev](#선택-jev-로-기타-파일-분류) 만 예외).
@@ -73,6 +78,7 @@ npx -y github:frankzoey-lab/code-atlas init --repo ./web --repo git@github.com:a
 - `include` 는 repo 기준 glob 입니다. 먼저 적은 규칙이 이기고, 어디에도 안 맞으면 **기타** 입니다.
 - `group`(선택)을 주면 뷰어 범례에서 그룹 아래로 묶이고, 그룹 체크박스로 한꺼번에 켜고 끕니다. 자기 `color` 가 없는 기능은 그룹 색의 명도 변형을 씁니다.
 - 폴더 색은 안에 든 파일 중 가장 많은 기능을 따릅니다.
+- `languages`(선택)로 읽을 언어를 고릅니다: `["typescript"]`, `["cpp"]`, `["python"]`, `["csharp"]`. 적지 않으면 repo 에 있는 지원 언어를 모두 한 지도에 담습니다.
 - `tsconfig.json` 이 없으면 `.ts/.tsx/.js/.jsx` 를 기본 설정으로 엽니다.
 
 ### workspace (`atlas.workspace.json`)
@@ -148,11 +154,12 @@ npx -y github:frankzoey-lab/code-atlas atlas/atlas.workspace.json --classify
 "analysis": { "minTokens": 50, "minSimilarity": 0.85, "verifyLimit": 100 }
 ```
 
-`--verify-duplicates` 를 주면 상위 `verifyLimit` 개 후보가 정말 같은 일을 하는지 [TypeSafe Jev](https://docs.typesafe.ai/introduction) 에 물어 각 항목 옆에 보여 줍니다. 두 함수의 **본문**(각 앞 3,000자) · 이름 · 경로를 보내므로, 그 API 로 보내도 되는 코드에만 쓰세요. 응답은 `.atlas-cache/jev.json` 캐시를 같이 씁니다.
+`--verify-duplicates` 를 주면 상위 `verifyLimit` 개 후보가 정말 같은 동작을 하는지(이름 · 상수 · 표기 말고는 같은 입력에 같은 결과) [TypeSafe Jev](https://docs.typesafe.ai/introduction) 에 물어 각 항목 옆에 보여 줍니다. 신뢰도가 `classify.minConfidence`(기본 0.6)보다 낮은 답은 *애매* 로 보이고 같다고 세지 않습니다. 두 함수의 **본문**(각 앞 3,000자) · 이름 · 경로를 보내므로, 그 API 로 보내도 되는 코드에만 쓰세요. 응답은 `.atlas-cache/jev.json` 캐시를 같이 씁니다.
 
 ## 한계
 
-- TypeScript · JavaScript 만 됩니다. HTTP 라우트는 NestJS 데코레이터에서 읽고, `setGlobalPrefix` · URI 버저닝 · Socket.io namespace 는 반영하지 않습니다.
+- C · C++, Python, C# 은 구문만 읽습니다(tree-sitter). 컴파일러 · 빌드 · virtualenv · `compile_commands.json` 이 필요 없습니다. 호출은 include 와 import, 적힌 타입, class 멤버를 따라 잇습니다. 이름만 보고 이었거나 overload 여럿 중 하나를 고른 연결은 *추정* 으로 표시하고, 맞는 정의가 여럿이면 잇지 않고 몇 건인지 알려 줍니다. C · C++ 매크로는 펼치지 않고, virtual 호출은 선언한 class 로 잇습니다. `third_party` · `vendor` · CMake 결과 폴더와 symbolic link 는 읽지 않습니다.
+- 타입 탭과 HTTP · Socket.io 인터페이스는 TypeScript · JavaScript 만 됩니다. HTTP 라우트는 NestJS 데코레이터에서 읽고, `setGlobalPrefix` · URI 버저닝 · Socket.io namespace 는 반영하지 않습니다.
 - 타입으로 풀 수 없는 호출(`any`, 동적 속성 접근)은 그리지 않습니다. 주입받은 필드를 통한 인터페이스 메서드 호출은 구현이 아니라 인터페이스 파일로 잇습니다.
 - 뷰어는 jsDelivr 의 Cytoscape.js 와 Google Fonts 를 받으므로 HTML 을 열 때 인터넷이 필요합니다.
 

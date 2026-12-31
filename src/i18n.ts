@@ -9,7 +9,7 @@ export interface Msg {
 }
 
 const en = {
-  'cli.usage': `code-atlas — draw files, functions and their call relations of TypeScript repos
+  'cli.usage': `code-atlas — draw files, functions and their call relations of TypeScript, C/C++, Python and C# repos
 
 Usage:
   code-atlas init [--repo <path|gh:owner/repo|git-url[#branch]>]... [--yes] [--dir atlas]
@@ -36,7 +36,9 @@ Options:
     'Extracted {repos}: {files} files, {symbols} symbols, {edges} edges, {ifaces} interfaces ({unmatched} unmatched) ({secs}s)',
   'cli.features': '  Features of {repo} ({files} files): {list}, Other {other} ({otherPct}); largest feature {largest}',
   'cli.analysis': 'Analysis: {dups} duplicate sets ({identical} identical), {calls} call cycles, {imports} import cycles',
-  'cli.verifySummary': 'Jev: {same} of {asked} duplicate sets confirmed as the same job, failed {failed}, cached {cacheHits}, input tokens {inputTokens} ({secs}s)',
+  'cli.language': '{label}: {files} files, {linked} calls linked ({guessed} guessed by name), {ambiguous} skipped with several candidates, {broken} files with syntax the parser could not fully read',
+  'cli.contracts': 'Contracts: {checked} checked between typed calls and handlers, {mismatched} with field differences',
+  'cli.verifySummary': 'Jev: {same} of {asked} duplicate sets confirmed as the same job, {unsure} unsure (low confidence), failed {failed}, cached {cacheHits}, input tokens {inputTokens} ({secs}s)',
   'cli.warning': '  Warning: {text}',
   'cli.unmatched': '  Unmatched: {name} — {note}',
   'cli.wrote': '→ {path} ({mb} MB)',
@@ -100,6 +102,9 @@ Options:
   'cli.error': 'Error: {message}',
   'cli.openFailed': 'Could not open a browser ({message}). Open the file yourself: {path}',
   'warn.verifyNeedsAnalysis': '--verify-duplicates does nothing with --no-analysis.',
+  'warn.skippedFiles': 'Left out files that are over 32 MB or could not be read: {files}',
+  'warn.unreadable': 'No permission to read these folders: {dirs}',
+  'config.badLanguage': 'languages: unknown "{name}". Use one of {known}.',
   'warn.noFiles': '{repo}: no source files found (tsconfig {tsconfig}). Check the tsconfig or the exclude rules.',
   'role.frontend': 'frontend',
   'role.backend': 'backend',
@@ -109,7 +114,7 @@ Options:
 export type MessageCode = keyof typeof en;
 
 const ko: Record<MessageCode, string> = {
-  'cli.usage': `code-atlas — TypeScript 저장소의 파일 · 함수와 호출 관계를 그립니다
+  'cli.usage': `code-atlas — TypeScript · C/C++ · Python · C# 저장소의 파일 · 함수와 호출 관계를 그립니다
 
 사용법:
   code-atlas init [--repo <경로|gh:owner/repo|git 주소[#브랜치]>]... [--yes] [--dir atlas]
@@ -136,7 +141,9 @@ const ko: Record<MessageCode, string> = {
     '추출: {repos} — 파일 {files}, 심볼 {symbols}, 간선 {edges}, 인터페이스 {ifaces}개 (짝 없음 {unmatched}) ({secs}s)',
   'cli.features': '  {repo} 기능 (파일 {files}개): {list}, 기타 {other}개 ({otherPct}); 가장 큰 기능 {largest}',
   'cli.analysis': '분석: 중복 {dups}묶음 (똑같음 {identical}), 호출 순환 {calls}개, import 순환 {imports}개',
-  'cli.verifySummary': 'Jev: 중복 {asked}묶음 중 {same}묶음이 같은 일을 한다고 판정, 실패 {failed}, 캐시 {cacheHits}, 입력 토큰 {inputTokens} ({secs}초)',
+  'cli.language': '{label}: 파일 {files}개, 이은 호출 {linked} (이름으로 추정 {guessed}), 후보가 여럿이라 잇지 않음 {ambiguous}, 문법을 다 읽지 못한 파일 {broken}개',
+  'cli.contracts': '대조: 타입을 아는 호출 · 처리 함수 {checked}쌍, 필드가 다른 것 {mismatched}쌍',
+  'cli.verifySummary': 'Jev: 중복 {asked}묶음 중 {same}묶음이 같은 일을 한다고 판정, 애매(낮은 신뢰도) {unsure}, 실패 {failed}, 캐시 {cacheHits}, 입력 토큰 {inputTokens} ({secs}초)',
   'cli.warning': '  경고: {text}',
   'cli.unmatched': '  짝 없음: {name} — {note}',
   'cli.wrote': '→ {path} ({mb} MB)',
@@ -200,6 +207,9 @@ const ko: Record<MessageCode, string> = {
   'cli.error': '오류: {message}',
   'cli.openFailed': '브라우저를 열 수 없습니다 ({message}). 직접 여세요: {path}',
   'warn.verifyNeedsAnalysis': '--no-analysis 와 함께 쓰면 --verify-duplicates 는 아무것도 하지 않습니다.',
+  'warn.skippedFiles': '32MB 가 넘거나 읽지 못해 뺀 파일: {files}',
+  'warn.unreadable': '권한이 없어 읽지 못한 폴더: {dirs}',
+  'config.badLanguage': 'languages: "{name}" 은 모르는 언어입니다. {known} 중에서 고르세요.',
   'warn.noFiles': '{repo}: 소스 파일을 하나도 찾지 못했습니다 (tsconfig {tsconfig}). tsconfig 나 exclude 규칙을 확인하세요.',
   'role.frontend': '프론트엔드',
   'role.backend': '백엔드',

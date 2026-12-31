@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import picomatch from 'picomatch';
 import { Feature, FeatureGroup, OTHER_FEATURE } from './graph.js';
+import { t } from './i18n.js';
 
 export type { FeatureGroup };
 
@@ -27,6 +28,8 @@ export interface ClassifyConfig {
 export interface AtlasConfig {
   /** 대상 저장소 안의 tsconfig 경로. 기본 tsconfig.json */
   tsconfig?: string;
+  /** 읽을 언어: "typescript" · "cpp" · "python" · "csharp". 생략하면 있는 것을 모두 읽는다 */
+  languages?: string[];
   /** init 이 만든 초안. 규칙을 다듬은 뒤 지워야 지도를 만든다 (--allow-draft 로 무시) */
   draft?: boolean;
   exclude?: string[];
@@ -57,6 +60,7 @@ export interface ResolvedConfig {
   featureRules: FeatureRule[];
   classify: Required<ClassifyConfig>;
   analysis: Required<AnalysisConfig>;
+  usesLanguage(id: string): boolean;
   isExcluded(relPath: string): boolean;
   featureOf(relPath: string): string;
 }
@@ -147,7 +151,11 @@ function mergeByName(rules: FeatureRule[]): FeatureRule[] {
   return [...merged.values()];
 }
 
+const LANGUAGE_IDS = ['typescript', 'cpp', 'python', 'csharp'];
+
 export function resolveConfig(raw: AtlasConfig): ResolvedConfig {
+  const unknown = raw.languages?.find((l) => !LANGUAGE_IDS.includes(l));
+  if (unknown !== undefined) throw new Error(t('config.badLanguage', { name: unknown, known: LANGUAGE_IDS.join(' · ') }));
   const excluded = picomatch([...DEFAULT_EXCLUDE, ...(raw.exclude ?? [])], { dot: true });
   const features = mergeByName(raw.features ?? []);
   const { colors, groups } = featureColors({ ...raw, features });
@@ -177,6 +185,7 @@ export function resolveConfig(raw: AtlasConfig): ResolvedConfig {
       minSimilarity: raw.analysis?.minSimilarity ?? 0.85,
       verifyLimit: raw.analysis?.verifyLimit ?? 100,
     },
+    usesLanguage: (id) => !raw.languages || raw.languages.includes(id),
     isExcluded: (p) => excluded(p),
     // 먼저 적은 규칙이 이긴다 (같은 이름으로 나눠 적은 규칙도 적은 순서대로 본다)
     featureOf: (p) => rules.find((r) => r.match(p))?.name ?? OTHER_FEATURE.name,
