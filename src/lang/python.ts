@@ -334,6 +334,19 @@ function modules(units: Map<string, FileUnit>): Modules {
     if (list) list.push({ rel, b });
     else importsOf.set(top, [{ rel, b }]);
   }
+  /** 이 파일이 정의하거나(own) 상대 import 로 재수출하는 이름인지 */
+  const provides = (rel: string, name: string, own = true, seen = new Set<string>()): boolean => {
+    if (seen.has(rel)) return false;
+    seen.add(rel);
+    if (own && defines(rel, name)) return true;
+    const u = units.get(rel)!;
+    const b = u.bindings.get(name);
+    const from = b ? [b.module] : u.stars;
+    return from.some((m) => {
+      const at = m.startsWith('.') ? locate(rel, m) : undefined;
+      return !!at && provides(at, b?.name ?? name, true, seen);
+    });
+  };
   const shadowed = new Map<string, boolean>();
   /**
    * dir 의 top(redis.py · redis/)이 같은 이름의 외부 패키지를 감싼 것인지. 자기 안에서 `from redis import Redis` 처럼
@@ -349,8 +362,9 @@ function modules(units: Map<string, FileUnit>): Modules {
     for (const { rel, b } of importsOf.get(top) ?? []) {
       const path = `${dir ? `${dir}/` : ''}${b.module.replace(/\./g, '/')}`;
       if (rel !== `${base}.py` && !rel.startsWith(`${base}/`)) {
-        const at = !used && b.name && b.module.includes('.') ? fileAt(path) : undefined;
-        if (at && at !== init && defines(at, b.name!)) used = true;
+        if (used || !b.name) continue;
+        const at = fileAt(path);
+        used = !!fileAt(`${path}/${b.name}`) || (!!at && provides(at, b.name, at !== init));
         continue;
       }
       const sub = b.name ? fileAt(`${path}/${b.name}`) : undefined;

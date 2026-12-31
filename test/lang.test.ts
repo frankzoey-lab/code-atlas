@@ -282,6 +282,9 @@ describe('Python 연결 규칙', () => {
     for (const line of ['from mypkg.proto import foo_pb2', 'from mypkg.vendor import six', 'from mypkg._vendor.six import moves', 'from mypkg.speedups import fast']) {
       expect(await linked({ ...pkg, 'mypkg/cli.py': 'from .core import run', 'mypkg/g.py': line, 'other/x.py': 'def run(): pass' })).toEqual(want);
     }
+    // 밖에서는 __init__ 의 재수출만 쓴다
+    const again = { ...pkg, 'mypkg/__init__.py': 'from .core import run', 'mypkg/fast.py': 'from mypkg.speedups import fast', 'other/x.py': 'def run(): pass' };
+    for (const line of ['from mypkg import run', 'from mypkg import core\nrun = core.run']) expect(await linked({ ...again, 'tests/t.py': `${line}\ndef test(): ${line.includes('core') ? 'core.' : ''}run()` })).toEqual(want);
     const { 'mypkg/__init__.py': _, ...namespace } = pkg;
     expect(await linked({ ...namespace, 'mypkg/v.py': 'from mypkg._version import version' })).toEqual(want);
   });

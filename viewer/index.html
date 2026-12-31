@@ -2236,6 +2236,8 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
 
   /** 상자로 보일 것이 있는지: 함수 · class · 최상위에서 부르기만 하는 파일(테스트 · 스크립트) */
   const ovHas = (id) => { const s = ovStats(id); return s.fns > 0 || s.top || nodes.get(id).kind === 'class'; };
+  /** 최상위에서 부르기만 하는 파일은 덤이다: 펼칠지 정하거나 자리를 다툴 때는 함수가 있는 상자가 먼저다 */
+  const ovReal = (id) => ovStats(id).fns > 0 || nodes.get(id).kind === 'class';
   /** 지금 범위를 상자들로 나눈다. 상자가 너무 적거나 하나에 절반 가까이 몰려 있으면 그 폴더를 한 단계 더 펼친다 */
   function ovUnits(scope) {
     const kidsIn = (id) => (children.get(id) || []).filter((c) => !ovTwinHidden(c));
@@ -2243,11 +2245,12 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     const total = ids.reduce((s, id) => s + ovStats(id).fns, 0);
     const files = scope && nodes.get(scope).kind === 'file' ? [scope] : [];
     for (;;) {
-      const next = ids.filter((id) => ['repo', 'dir'].includes(nodes.get(id).kind) || (ids.length === 1 && nodes.get(id).kind === 'file'))
+      const real = ids.filter(ovReal).length;
+      const next = ids.filter((id) => ['repo', 'dir'].includes(nodes.get(id).kind) || (real <= 1 && (real === 0 || ovReal(id)) && nodes.get(id).kind === 'file'))
         .map((id) => ({ id, kids: kidsIn(id).filter(ovHas) }))
-        .filter((x) => x.kids.length && ids.length - 1 + x.kids.length <= 40)
+        .filter((x) => x.kids.length && real - ovReal(x.id) + x.kids.filter(ovReal).length <= 40)
         .sort((a, b) => ovStats(b.id).fns - ovStats(a.id).fns)[0];
-      if (!next || (ids.length >= OV_FEW && ovStats(next.id).fns < total * 0.4)) break;
+      if (!next || (real >= OV_FEW && ovStats(next.id).fns < total * 0.4)) break;
       if (nodes.get(next.id).kind === 'file') files.push(next.id);
       ids = ids.flatMap((id) => (id === next.id ? next.kids : [id]));
     }
@@ -2292,8 +2295,11 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     for (const e of edges.values()) if (OV.allEdges || solid(e)) { e.a.out += e.n; e.b.in += e.n; }
     const weight = (u) => (u.in + u.out) * 2 + Math.sqrt(u.fn ? nodes.get(u.id).lines || 1 : ovStats(u.id).fns) + (nodes.get(u.id).name === 'main' ? 1e6 : 0);
     const all = [...units.values()].sort((x, y) => weight(y) - weight(x));
-    const linked = all.filter((u) => u.in + u.out);
-    const shown = linked.length ? linked.slice(0, OV_MAX) : all.slice(0, OV_MAX);
+    const real = (u) => u.fn || ovReal(u.id);
+    const first = (list) => [...list.filter(real), ...list.filter((u) => !real(u))].slice(0, OV_MAX);
+    // 테스트가 부르는 것뿐이면 연결이 없는 폴더와 같이 모두 보인다
+    const linked = [...edges.values()].some((e) => (OV.allEdges || solid(e)) && real(e.a) && real(e.b));
+    const shown = first(linked ? all.filter((u) => u.in + u.out) : all);
     const rest = all.filter((u) => !shown.includes(u));
     const list = [...edges.values()].filter((e) => shown.includes(e.a) && shown.includes(e.b)).sort((x, y) => y.n - x.n);
     // 약한 연결은 접는다. 상자마다 가장 굵은 연결 하나는 남긴다
@@ -2574,7 +2580,7 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     box.innerHTML = `<div><h2>${esc(nodeName(n))}</h2><span class="kind">${esc(KIND[n.kind] || n.kind)}</span> <span class="kind" style="border-color:${safeColor(color[n.feature])}">${esc(badgeLabel(n.feature))}</span>
         ${sigHtml(n)}<p class="path">${esc(n.line ? `${n.path}:${n.line}` : n.path)}</p>
         ${n.doc ? `<p class="doc">${esc(n.doc)}</p>` : ''}
-        ${FN_KINDS.has(n.kind) ? '' : `<p class="path">${esc(T('ov.fns', { n: s.fns.toLocaleString() }))}${s.lines ? ` · ${esc(T('ov.lines', { n: s.lines.toLocaleString() }))}` : ''}</p>`}
+        ${FN_KINDS.has(n.kind) ? '' : `<p class="path">${esc(!s.fns && s.top ? T('ov.top') : T('ov.fns', { n: s.fns.toLocaleString() }))}${s.lines ? ` · ${esc(T('ov.lines', { n: s.lines.toLocaleString() }))}` : ''}</p>`}
         ${twins.length ? `<p class="path">${esc(T('ov.twinList'))} ${twins.map((x) => esc(nodes.get(x).path)).join(', ')}</p>` : ''}
         <div class="ov-acts">${OV_OPENABLE.has(n.kind) && id !== OV.scope ? `<button class="btn" data-ov-in="${esc(id)}">${esc(T('ov.enter'))}</button>` : ''}
         ${n.kind === 'dir' || n.kind === 'repo' ? '' : `<button class="btn" data-info="${esc(id)}">${esc(T('ov.toFocus'))}</button>`}</div>${editorButton(n)}</div>
