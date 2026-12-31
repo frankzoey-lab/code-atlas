@@ -301,6 +301,16 @@ describe('Python 연결 규칙', () => {
     for (const files of wrapped) expect(callsOf((await inline({ ...files, ...use })).graph, 's:core/use.py#go')).toEqual([]);
   });
 
+  it('표준 라이브러리와 이름이 같은 폴더로 잇지 않는다', async () => {
+    const { graph } = await inline({
+      'app/logging/__init__.py': 'from .setup import get_logger, getLogger',
+      'app/logging/setup.py': 'from logging.handlers import RotatingFileHandler\ndef get_logger(): pass\ndef getLogger(): pass',
+      'app/logging/config.py': 'def dictConfig(x): pass',
+      'app/main.py': 'from logging import config, getLogger\ndef go():\n    config.dictConfig({})\n    getLogger()',
+    });
+    expect(callsOf(graph, 's:app/main.py#go')).toEqual([]);
+  });
+
   it('함수 안에서 만든 class 도 바깥 변수의 타입을 안다', async () => {
     const { graph } = await inline({ 'a.py': `import redis
 class Repo:

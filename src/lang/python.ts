@@ -305,6 +305,22 @@ function read(root: SyntaxNode, rc: ReadContext): FileUnit {
 /** repo 에 없거나 읽지 않는 것이 보통인 모듈 이름 (빌드할 때 만드는 _version · C 확장 _C · protobuf, 받아 온 vendor) */
 const GENERATED = /^_(?!_)|^version$|_pb2(_grpc)?$|^(vendor|third_party)$/;
 
+/** Python 표준 라이브러리 (3.14, 끝의 것은 그 전에 빠진 것). repo 의 logging/ · types.py 가 이 이름이면 빌드가 덜 된 자기 package 가 아니라 표준 모듈과 이름이 겹친 것이다 */
+const STDLIB = new Set((
+  'abc annotationlib antigravity argparse array ast asyncio atexit base64 bdb binascii bisect builtins bz2 cProfile calendar cmath cmd code codecs codeop ' +
+  'collections colorsys compileall compression concurrent configparser contextlib contextvars copy copyreg csv ctypes curses dataclasses datetime dbm ' +
+  'decimal difflib dis doctest email encodings ensurepip enum errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib functools gc ' +
+  'genericpath getopt getpass gettext glob graphlib grp gzip hashlib heapq hmac html http idlelib imaplib importlib inspect io ipaddress itertools json ' +
+  'keyword linecache locale logging lzma mailbox marshal math mimetypes mmap modulefinder msvcrt multiprocessing netrc nt ntpath nturl2path numbers ' +
+  'opcode operator optparse os pathlib pdb pickle pickletools pkgutil platform plistlib poplib posix posixpath pprint profile pstats pty pwd py_compile ' +
+  'pyclbr pydoc pydoc_data pyexpat queue quopri random re readline reprlib resource rlcompleter runpy sched secrets select selectors shelve shlex shutil ' +
+  'signal site smtplib socket socketserver sqlite3 sre_compile sre_constants sre_parse ssl stat statistics string stringprep struct subprocess symtable ' +
+  'sys sysconfig syslog tabnanny tarfile tempfile termios textwrap this threading time timeit tkinter token tokenize tomllib trace traceback tracemalloc ' +
+  'tty turtle turtledemo types typing unicodedata unittest urllib uuid venv warnings wave weakref webbrowser winreg winsound wsgiref xml xmlrpc zipapp ' +
+  'zipfile zipimport zlib zoneinfo '
+  + 'asynchat asyncore cgi cgitb crypt distutils imp nntplib pipes smtpd telnetlib uu xdrlib'
+).split(' '));
+
 /** 이 폴더들은 import 경로의 시작점으로 흔히 쓴다 */
 const ROOTS = ['', 'src', 'lib', 'app', 'python'];
 
@@ -362,7 +378,7 @@ function modules(units: Map<string, FileUnit>): Modules {
     for (const { rel, b } of importsOf.get(top) ?? []) {
       const path = `${dir ? `${dir}/` : ''}${b.module.replace(/\./g, '/')}`;
       if (rel !== `${base}.py` && !rel.startsWith(`${base}/`)) {
-        if (used || !b.name) continue;
+        if (used || !b.name || STDLIB.has(top)) continue;
         const at = fileAt(path);
         used = !!fileAt(`${path}/${b.name}`) || (!!at && provides(at, b.name, at !== init));
         continue;

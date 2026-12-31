@@ -2222,22 +2222,25 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
   };
   const ovHidden = (id) => ancestors(id).some(ovTwinHidden);
 
+  const TEST_PATH = /(^|\/)(__tests__|tests?|specs?|e2e)\/|[._-](test|spec)\.\w+$|(^|\/)test_[^/]*\.py$/i;
   const ovStatsMemo = new Map();
   /** 이 안의 함수 수 · 줄 수 */
   function ovStats(id) {
     const key = `${QUIET.on}|${id}`;
     if (ovStatsMemo.has(key)) return ovStatsMemo.get(key);
     const n = nodes.get(id);
-    const out = { fns: FN_KINDS.has(n.kind) && !(QUIET.on && isNoise(n)) ? 1 : 0, lines: FN_KINDS.has(n.kind) ? n.lines || 0 : 0, top: n.kind === 'file' && ovOut.has(id) };
-    for (const c of children.get(id) || []) { const s = ovStats(c); out.fns += s.fns; out.lines += s.lines; out.top ||= s.top; }
+    const out = { fns: FN_KINDS.has(n.kind) && !(QUIET.on && isNoise(n)) ? 1 : 0, lines: FN_KINDS.has(n.kind) ? n.lines || 0 : 0, top: n.kind === 'file' && ovOut.has(id), entry: n.kind === 'file' && ovOut.has(id) && !TEST_PATH.test(n.path) };
+    for (const c of children.get(id) || []) { const s = ovStats(c); out.fns += s.fns; out.lines += s.lines; out.top ||= s.top; out.entry ||= s.entry; }
     ovStatsMemo.set(key, out);
     return out;
   }
 
   /** 상자로 보일 것이 있는지: 함수 · class · 최상위에서 부르기만 하는 파일(테스트 · 스크립트) */
   const ovHas = (id) => { const s = ovStats(id); return s.fns > 0 || s.top || nodes.get(id).kind === 'class'; };
-  /** 최상위에서 부르기만 하는 파일은 덤이다: 펼칠지 정하거나 자리를 다툴 때는 함수가 있는 상자가 먼저다 */
-  const ovReal = (id) => ovStats(id).fns > 0 || nodes.get(id).kind === 'class';
+  /** 펼칠지 정할 때 세는 상자. 최상위에서 부르기만 하는 파일은 세지 않는다 */
+  const ovBody = (id) => ovStats(id).fns > 0 || nodes.get(id).kind === 'class';
+  /** 자리를 다툴 때 앞서는 상자. 최상위에서 부르기만 하는 파일 중 진입 파일(server.ts)은 앞서고 테스트는 뒤로 간다 */
+  const ovReal = (id) => ovBody(id) || ovStats(id).entry;
   /** 지금 범위를 상자들로 나눈다. 상자가 너무 적거나 하나에 절반 가까이 몰려 있으면 그 폴더를 한 단계 더 펼친다 */
   function ovUnits(scope) {
     const kidsIn = (id) => (children.get(id) || []).filter((c) => !ovTwinHidden(c));
@@ -2245,10 +2248,12 @@ input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid var(--l
     const total = ids.reduce((s, id) => s + ovStats(id).fns, 0);
     const files = scope && nodes.get(scope).kind === 'file' ? [scope] : [];
     for (;;) {
-      const real = ids.filter(ovReal).length;
-      const next = ids.filter((id) => ['repo', 'dir'].includes(nodes.get(id).kind) || (real <= 1 && (real === 0 || ovReal(id)) && nodes.get(id).kind === 'file'))
+      const real = ids.filter(ovBody).length;
+      const next = ids.filter((id) => ['repo', 'dir'].includes(nodes.get(id).kind) || (real <= 1 && (real === 0 || ovBody(id)) && nodes.get(id).kind === 'file'))
         .map((id) => ({ id, kids: kidsIn(id).filter(ovHas) }))
-        .filter((x) => x.kids.length && real - ovReal(x.id) + x.kids.filter(ovReal).length <= 40)
+        .map((x) => ({ ...x, real: x.kids.filter(ovBody).length }))
+        // 최상위 코드뿐인 폴더는 그것만 있을 때 펼친다
+        .filter((x) => (x.real ? real - 1 + x.real <= 40 : real === 0 && x.kids.length && ids.length - 1 + x.kids.length <= 40))
         .sort((a, b) => ovStats(b.id).fns - ovStats(a.id).fns)[0];
       if (!next || (real >= OV_FEW && ovStats(next.id).fns < total * 0.4)) break;
       if (nodes.get(next.id).kind === 'file') files.push(next.id);
